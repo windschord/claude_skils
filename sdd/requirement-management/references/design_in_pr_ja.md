@@ -53,7 +53,7 @@
 
 このスキルでは、テストの合格条件を次のとおり定める。
 
-1. `validate --strict --check-tests` がエラー・警告ゼロで終了すること
+1. CI（品質ゲート）が通ること。簡易版CIでは `validate --strict --check-tests` がエラー・警告ゼロで終了すること（人が確認する検証を持たないプロジェクトのみ。持つ場合は `--strict` なし）
 2. `generated/traceability.md` の全ストーリー行に検証手段が埋まっていること（取下げ（`dropped`）のストーリーは表に載らないため対象外）
 3. 各要求の `verification` に指定したテストが実際に通ること
 

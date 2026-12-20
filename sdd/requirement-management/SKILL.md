@@ -64,6 +64,8 @@ python3 scripts/reqctl.py trace --src src --tests tests  # コード・テスト
 python3 scripts/reqctl.py human-review [--check]       # 人の判断が要る箇所の一覧（--checkで未確認・確認者なし・期限切れ・日付不正をexit 1）
 ```
 
+`--strict` は警告もエラーにするため、人が確認する検証（`manual`、または `method` を書いた `acceptance`）を持つプロジェクトでは、確認待ちの警告（`W-UNCONFIRMED` / `W-MANUAL-STALE` / `W-VERIFIER`）で落ちる。そのようなプロジェクトは `--strict` を使わず、確認待ちは承認フローで解消し、`human-review` の一覧とリリース用PRの `human-review-gate` で止める。以下の手順の「`--strict`」は、人が確認する検証を持たないプロジェクトの場合の指定として読む。
+
 `--dir` でレジストリの場所を変更できます（既定 `docs/requirements`）。
 
 ## ワークフロー

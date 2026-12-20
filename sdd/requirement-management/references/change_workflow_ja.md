@@ -61,7 +61,7 @@ python3 scripts/reqctl.py generate                 # 生成物更新
 3. ★ ユーザー承認 ★
 4. 正（CUEありは `spec/`、なしはYAML）を更新する。CUEありは `cue export` で YAML を再生成する。理由が変わったなら rationale.why も更新する
    - 変更が既存の decided_at を無効にするなら decided_at も更新する
-5. validate --strict でエラー・警告をゼロにする
+5. validate でエラーをゼロにする（人が確認する検証を持たないプロジェクトは `--strict` で警告もゼロ）
 6. verification が指すテストの更新要否を判断し、必要なら実装側の変更をタスク化する
 7. generate → 差分をユーザーに提示
 ```
@@ -116,7 +116,7 @@ python3 scripts/reqctl.py generate                 # 生成物更新
 
 ## レジストリの分割
 
-1ファイルが300行を超えたらドメイン単位で分割する。分割は要求の内容を変えないため、`validate` の結果が分割前後で一致することを確認する。
+CUEなしの場合のみ、1ファイルが300行を超えたらドメイン単位で分割する（CUEありは `spec/requirements.cue` の1ファイルのまま）。分割は要求の内容を変えないため、`validate` の結果が分割前後で一致することを確認する。
 
 ```bash
 python3 scripts/reqctl.py validate --json > /tmp/before.json

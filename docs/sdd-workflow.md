@@ -70,7 +70,7 @@ docs/sdd/
 
 **チェックポイント:**
 
-- `python3 scripts/reqctl.py validate --strict` がエラー・警告ゼロで終了する
+- `python3 scripts/reqctl.py validate --strict` がエラー・警告ゼロで終了する（人が確認する検証を持つプロジェクトは `--strict` なしでエラーゼロ）
 - すべての要求に理由（`rationale.why`）がある
 - 有効な要求に検証手段（`verification`）がある
 - 数値要件が `measures` に構造化され、矛盾が機械検出できる状態にある

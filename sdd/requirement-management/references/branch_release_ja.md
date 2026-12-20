@@ -26,7 +26,7 @@
 ### ブランチ保護（`main`）
 
 - PR必須。レビュー承認は、複数人で運用するときだけ必須にする（一人運用では自分のPRを承認できない）。AIの承認は数えない。
-- 必須ステータスチェック: `quality-gates.yml` の `stage1-spec` 〜 `stage4-acceptance`。形式検証を使う場合は `stage5-formal` も必須にする（状態遷移・業務ルールのCUEが変わらないPRでは、手順が省略されて成功扱いになる）。
+- 必須ステータスチェック: `quality-gates.yml` の `stage1-spec` 〜 `stage4-acceptance`と、`release-please.yml` の `human-review-gate`（リリース用PR以外ではスキップされ、成功扱いになる）。形式検証を使う場合は `stage5-formal` も必須にする（状態遷移・業務ルールのCUEが変わらないPRでは、手順が省略されて成功扱いになる）。
 - 最新の `main` を取り込んでいないブランチはマージ不可。
 - force push と削除を禁止する。
 - 会話の未解決コメントが残っているPRはマージ不可。
@@ -46,7 +46,7 @@
 | 要求の廃止・置換、互換性を壊す変更 | `feat!:` または本文に `BREAKING CHANGE:` | MAJOR（`0.x` の間は MINOR） |
 | 実装を伴う要求の追加（`active` にするPR） | `feat:` | MINOR |
 | 要求だけの追加（`draft`）・文書 | `docs:` | 上がらない |
-| 既存の有効要求の変更（廃止・置換でないもの） | 挙動が変わるなら `feat:`、互換性を壊すなら `feat!:`、文言のみなら `docs:` | MINOR / MAJOR / 上がらない |
+| 既存の有効要求の変更（廃止・置換でないもの） | 挙動が変わるなら `feat:`、互換性を壊すなら `feat!:`、文言・検証手段・確認記録（`last_verified` など）のみなら `docs:` | MINOR / MAJOR / 上がらない |
 | 修正 | `fix:` | PATCH |
 
 squashマージのコミットメッセージ（PRタイトル）が種別を決める。要求の廃止・置換を含むPRのタイトルには `!` を必ず付ける。
@@ -55,7 +55,7 @@ squashマージのコミットメッセージ（PRタイトル）が種別を決
 
 1. 初回のみ、`assets/templates/release_please_*.json` を `release-please-config.json` と `.release-please-manifest.json` として置き、`release_template.yml` を `.github/workflows/release-please.yml` に置く。
 2. `main` にマージすると、release-please がリリース用PR（ブランチ `release-please--*`）を作り、更新し続ける。
-3. リリース用PRには、`human-review --check`（未確認・確認者なし・期限切れ・日付不正があれば失敗）と品質ゲートが走る。両方を必須チェックにする。
-4. 人がリリース用PRの内容を確認してマージする（一人運用ではApproveは不要）と、タグ（`v<MAJOR>.<MINOR>.<PATCH>`）とGitHub Releaseが作られる。**マージがリリースの承認**。
+3. リリース用PRには、`human-review --check`（未確認・確認者なし・期限切れ・日付不正があれば失敗）と品質ゲートが走る。両方を必須チェックにする。落ちたら、承認フロー（`quality_gates_ja.md`）で再確認し、`docs/<要約>` ブランチのPRで `last_verified` を更新して `main` にマージする（承認コメントはそのPRに書く）。リリース用PRは自動で更新される。
+4. リリース用PRのマージは人が行う（Claudeが行うのは、ユーザーが会話で明示的に指示したときだけ。一人運用ではApproveは不要）。マージすると、タグ（`v<MAJOR>.<MINOR>.<PATCH>`）とGitHub Releaseが作られる。**マージがリリースの承認**。
 5. リリース用PRの作成は、`GITHUB_TOKEN` では他のワークフローが起動しない。PATまたはGitHub Appのトークンを `RELEASE_PLEASE_TOKEN` に登録する。
 6. リリースノートに、追加・廃止された要求IDを載せたいときは、コミット本文に要求IDを書く。

@@ -13,7 +13,7 @@
 
 ## ファイル構成
 
-`docs/requirements/` 配下の `*.yaml` / `*.yml` をすべて読み込んでマージする。`generated/` 配下は読み込まない。
+`docs/requirements/` 配下の `*.yaml` / `*.yml` をすべて読み込んでマージする（CUEありは `cue export` の出力 `requirements.yaml` の1ファイル＋ `glossary.yaml`）。`generated/` 配下は読み込まない。
 
 ファイル分割は自由。ドメイン単位（`auth.yaml`、`billing.yaml`）を推奨する。IDはファイルをまたいで一意でなければならない。
 
