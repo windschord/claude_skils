@@ -99,7 +99,7 @@ python3 scripts/reqctl.py human-review [--check]       # 人の判断が要る�
 ステップ 2/6: change_proposal_template_ja.md を読み込み、変更提案レポートを作成
 ステップ 3/6: ★ ユーザー承認 ★（必須ゲート）
 ステップ 4/6: 正（CUEありは spec/、なしはYAML）を変更し、rationale.why を更新（理由が変わったなら理由も書き換える）
-ステップ 5/6: validate --strict を実行し、波及した矛盾をすべて解消
+ステップ 5/6: CUEありは cue export で YAML を再生成し、validate --strict を実行して、波及した矛盾をすべて解消
 ステップ 6/6: generate → 差分提示
 ```
 
@@ -115,7 +115,7 @@ python3 scripts/reqctl.py human-review [--check]       # 人の判断が要る�
 ステップ 3/5: ★ ユーザー承認 ★
 ステップ 4/5: 正（CUEありは spec/）で status を deprecated（単純廃止）または superseded（置換）にし、rationale.retired_why を記入。
               置換の場合は新要求に supersedes: [旧ID] を書く
-ステップ 5/5: validate → generate
+ステップ 5/5: （CUEありは cue export で YAML を再生成し）validate → generate
 ```
 
 ### 4. 実装時（設計はここで行いPRに書く）

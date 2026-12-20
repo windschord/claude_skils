@@ -54,6 +54,7 @@ def needs_human(v: dict) -> bool:
     """
     return v.get("kind") == "manual" or (v.get("kind") == "acceptance" and bool(v.get("method")))
 DEFAULT_MANUAL_STALE_DAYS = 180
+FUTURE_GRACE_DAYS = 1  # CI（UTC）と承認者のタイムゾーンのずれを許す日数
 AI_VERIFIER_RE = re.compile(r"claude|copilot|gpt|gemini|\[bot\]|dependabot|(^|[-_ ])bot($|[-_ ])", re.IGNORECASE)
 OPS = {"<", "<=", ">", ">=", "==", "!="}
 
@@ -402,6 +403,8 @@ def check_rationale(reg: Registry) -> list[dict]:
 
 def _parse_date(value) -> datetime.date:
     """YAMLの日付値を date に変換する（不正なら ValueError）."""
+    if isinstance(value, datetime.datetime):
+        return value.date()
     if isinstance(value, datetime.date):
         return value
     return datetime.datetime.strptime(str(value), "%Y-%m-%d").date()
@@ -810,10 +813,13 @@ def check_verification_meta(reg: Registry) -> list[dict]:
                 out.append(finding(LEVEL_WARN, "W-ACCEPT-OBSERVABLE", rid,
                                    f"acceptance({ref}) に observable（ユーザーが観測できる合格条件）がありません"))
             method = v.get("method")
-            if method is not None and method not in VERIFY_METHODS:
+            if method is not None and (not isinstance(method, str) or method not in VERIFY_METHODS):
                 out.append(finding(LEVEL_ERROR, "E-SCHEMA", rid, f"method が不正です: {method!r}（許容: {sorted(VERIFY_METHODS)}）"))
                 continue
             if not needs_human(v):
+                if kind == "acceptance" and (v.get("last_verified") or v.get("verified_by")):
+                    out.append(finding(LEVEL_WARN, "W-METHOD", rid,
+                                       f"acceptance({ref}) に確認情報があるが method がない（人の確認対象にするなら method を書く）"))
                 continue
             if method is None:
                 out.append(finding(LEVEL_WARN, "W-METHOD", rid, f"{kind}({ref}) に method（device / manual）がありません"))
@@ -833,7 +839,7 @@ def check_verification_meta(reg: Registry) -> list[dict]:
                 out.append(finding(LEVEL_ERROR, "E-SCHEMA", rid,
                                    f"last_verified の日付書式が不正です: {last}（YYYY-MM-DD）"))
                 continue
-            if age < 0:
+            if age < -FUTURE_GRACE_DAYS:
                 out.append(finding(LEVEL_ERROR, "E-SCHEMA", rid, f"last_verified が未来の日付です: {last}"))
                 continue
             if not who:
@@ -1059,6 +1065,9 @@ def collect_human_items(reg: Registry, today: datetime.date | None = None) -> li
             except ValueError:
                 items.append(("日付不正", rid, f"{how} last_verified={last}"))
                 continue
+            if age is not None and age < -FUTURE_GRACE_DAYS:
+                items.append(("日付不正", rid, f"{how} last_verified={last} は未来の日付"))
+                continue
             if age is not None and age > stale:
                 items.append(("期限切れ", rid, f"{how} 最終確認 {last}（{who}）から {age} 日"))
     for sid, s in sorted(reg.stories.items()):
@@ -1124,7 +1133,8 @@ def run_trace(reg: Registry, src: list[Path], tests: list[Path]) -> int:
         if rid not in code_refs and r.get("type") == "functional":
             findings.append(finding(LEVEL_ERROR, "E-TRACE-NOIMPL", rid, "実装側（--src）にこの要求IDの参照がありません（実装漏れの疑い）"))
         if rid not in test_refs and any(
-                isinstance(v, dict) and v.get("kind") in {"test", "acceptance"} for v in r.get("verification") or []):
+                isinstance(v, dict) and (v.get("kind") == "test" or (v.get("kind") == "acceptance" and not needs_human(v)))
+                for v in r.get("verification") or []):
             findings.append(finding(LEVEL_ERROR, "E-TRACE-NOTEST", rid, "テスト側（--tests）にこの要求IDの参照がありません"))
     for rid in sorted(set(code_refs) | set(test_refs)):
         r = reg.requirements.get(rid)
@@ -1257,6 +1267,8 @@ def main(argv=None) -> int:
     root = Path(args.dir)
     reg = load_registry(root)
 
+    if args.command in {"trace", "human-review"} and not (reg.load_errors or reg.type_errors) and not reg.requirements:
+        reg.load_errors.append((str(root), "要求が1件も読み込めませんでした（--dir を確認してください）"))
     if args.command in {"trace", "human-review"} and (reg.load_errors or reg.type_errors):
         # 読めないレジストリを「問題なし」として通さない（人の確認ゲートが素通りするため）
         for src, msg in reg.load_errors:

@@ -36,7 +36,7 @@ jobs:
       - run: pip install pyyaml
       - uses: cue-lang/setup-cue@v1.0.1
         with: { version: "v0.18.1" } # 固定する（出力形式の変更で段2が落ちるのを防ぐ）
-      # spec/ からの再生成（CUEなしならこの行を消す）。Gherkin/OpenAPI等の生成コマンドもここに足す
+      # spec/ からの再生成（CUEなしなら setup-cue と cue export の2ステップを消す）。Gherkin/OpenAPI等の生成コマンドもここに足す
       - run: cue export ./spec --out yaml > docs/requirements/requirements.yaml
       - run: python3 scripts/reqctl.py validate --check-tests
       - run: python3 scripts/reqctl.py generate

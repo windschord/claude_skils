@@ -70,7 +70,7 @@
 | `kind` | 必須 | `test` / `manual` / `metric` / `review` / `acceptance`（実起動の受入） |
 | `ref` | 必須 | `test` の場合は `tests/test_auth.py::test_login` 形式。それ以外は手順名や監視クエリ |
 
-`acceptance` と `manual` には次の任意フィールドを持たせる（未記入は警告）。
+`acceptance` には `observable` を、人が確認する検証（`manual`、または `method` を書いた `acceptance`）には `method` / `last_verified` / `verified_by` を持たせる（未記入は警告）。`method` を書かない `acceptance` は、CIで自動実行する受入テストとして扱い、人の確認対象にしない。
 
 | フィールド | 説明 |
 |-----------|------|
@@ -111,7 +111,7 @@
 | `ambiguous_words` | 「適切に」「適宜」ほか | 要求文に含めてはならない曖昧語のリスト |
 | `multi_value_keys` | `[]` | 複数値を取ってよい `asserts` のキー。ここに入れた key は値の食い違いを矛盾としない |
 | `stale_days` | `365` | `decided_at` からこの日数を超えると鮮度警告 |
-| `manual_stale_days` | `180` | 手動・受入検証の `last_verified` からこの日数を超えると期限切れ警告 |
+| `manual_stale_days` | `180` | 人が確認する検証の `last_verified` からこの日数を超えると期限切れ警告 |
 | `human_verifiers` | `[]` | `E-VERIFIER-AI` の判定から外す人名（AI・botに見える名前の人用） |
 
 ## 矛盾検出のための構造化フィールド

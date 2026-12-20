@@ -33,7 +33,7 @@
 ```bash
 cd <プロジェクトルート>
 python3 scripts/reqctl.py next-id req              # 採番
-# docs/requirements/<ドメイン>.yaml に追記
+# 正に追記（CUEありは spec/requirements.cue に書き、cue export ./spec --out yaml > docs/requirements/requirements.yaml）
 python3 scripts/reqctl.py validate --strict        # 検査
 python3 scripts/reqctl.py generate                 # 生成物更新
 ```
