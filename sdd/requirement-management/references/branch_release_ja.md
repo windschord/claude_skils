@@ -57,5 +57,7 @@ squashマージのコミットメッセージ（PRタイトル）が種別を決
 2. `main` にマージすると、release-please がリリース用PR（ブランチ `release-please--*`）を作り、更新し続ける。
 3. リリース用PRには、`human-review --check`（未確認・確認者なし・期限切れ・日付不正があれば失敗）と品質ゲートが走る。両方を必須チェックにする。落ちたら、承認フロー（`quality_gates_ja.md`）で再確認し、`docs/<要約>` ブランチのPRで `last_verified` を更新して `main` にマージする（承認コメントはそのPRに書く）。リリース用PRが自動で更新されないとき（`docs:` だけのマージでは変更履歴が変わらず更新されない）は、リリース用PRで `gh pr update-branch` を実行して `human-review-gate` を再実行する。
 4. リリース用PRのマージは人が行う（Claudeが行うのは、ユーザーが会話で明示的に指示したときだけ。一人運用ではApproveは不要）。マージすると、タグ（`v<MAJOR>.<MINOR>.<PATCH>`）とGitHub Releaseが作られる。**マージがリリースの承認**。
-5. リリース用PRの作成は、`GITHUB_TOKEN` では他のワークフローが起動しない。PATまたはGitHub Appのトークンを `RELEASE_PLEASE_TOKEN` に登録する。
-6. リリースノートに、追加・廃止された要求IDを載せたいときは、コミット本文に要求IDを書く。
+5. リリース用PRの作成は、`GITHUB_TOKEN` では他のワークフローが起動しない。次のどちらかでトークンを用意する。
+   - PAT: `RELEASE_PLEASE_TOKEN` に登録する（既定）。
+   - GitHub App: installation tokenは1時間で失効するため保存しない。App IDを `RELEASE_PLEASE_APP_ID`、秘密鍵を `RELEASE_PLEASE_APP_KEY` に登録し、`release_template.yml` のApp用ステップ（コメントを外す）で実行ごとに生成する。
+6. リリースノートに、追加・廃止された要求IDを載せたいときは、squashコミットの**件名**に書く（例: `feat: REQ-0001 ログインを追加`）。release-pleaseは本文をリリースノートに出さない。

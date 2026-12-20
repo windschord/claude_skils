@@ -275,7 +275,7 @@ def normalize_policy(reg: "Registry") -> None:
 
     for key in ("stale_days", "manual_stale_days"):
         value = policy.get(key)
-        if value is not None and (not isinstance(value, int) or isinstance(value, bool)):
+        if key in policy and (value is None or not isinstance(value, int) or isinstance(value, bool)):
             reg.type_errors.append(finding(
                 LEVEL_ERROR, "E-SCHEMA", "policy",
                 f"{key} は整数である必要があります（実際: {type(value).__name__}）"))
@@ -806,7 +806,7 @@ def check_verification_meta(reg: Registry) -> list[dict]:
         if r.get("status") != "active":
             continue
         for v in r.get("verification") or []:
-            if not isinstance(v, dict) or v.get("kind") not in MANUAL_KINDS:
+            if not isinstance(v, dict) or not isinstance(v.get("kind"), str) or v.get("kind") not in MANUAL_KINDS:
                 continue
             ref, kind = v.get("ref"), v["kind"]
             if kind == "acceptance" and not v.get("observable"):
@@ -1047,6 +1047,8 @@ def collect_human_items(reg: Registry, today: datetime.date | None = None) -> li
             if not isinstance(v, dict):
                 continue
             kind, ref = v.get("kind"), v.get("ref")
+            if not isinstance(kind, str):
+                continue
             if kind in {"review", "metric"}:
                 items.append(("検証手段の確認", rid, f"{kind}({ref}) 形だけでなく、要求を確かめる手段になっているか"))
             if not needs_human(v):

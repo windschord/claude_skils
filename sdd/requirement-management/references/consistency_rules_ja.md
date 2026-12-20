@@ -50,7 +50,7 @@
 | `E-METHOD` | `manual` に `method`（device / manual）がない（`reqctl.py` は `active` の要求のみ検査。CUEスキーマは全ステータスで必須） | 種別（実機か手動か）を書く |
 | `E-VERIFIER-AI` | `verified_by` がAI・botの名前 | 実機・手動の確認は人が行う。人名の誤判定は `policy.human_verifiers` に登録する |
 | `E-TRACE-NOIMPL` | `trace`: 有効な機能要求のIDが `--src` にない | 実装にIDを残す。実装のない要求は `draft` にする |
-| `E-TRACE-NOTEST` | `trace`: `test`（または `method` のない `acceptance`）を持つ要求のIDが `--tests` にない | テストにIDを残す |
+| `E-TRACE-NOTEST` | `trace`: `test`（または `method` のない `acceptance`）を持つ要求のIDが `--tests` にない | テストにIDを残す。`active` 以外と `constraint` は検査の対象外なので、それらのテストのID記録は人が確認する |
 | `E-TRACE-UNKNOWN` | `trace`: レジストリにないIDを参照している | 要求を追加するか、要求外の実装を除く |
 | `E-TRACE-RETIRED` | `trace`: 廃止・置換済みの要求を参照している | 参照を新しい要求に付け替える |
 

@@ -184,6 +184,7 @@ python3 scripts/reqctl.py generate
 3. プロジェクトの CLAUDE.md に「要求は `docs/requirements/` で管理する」と明記する。
    - CUEを使う場合は、`spec/schema.cue` を先に置く。
    - 移行したYAML（`glossary.yaml` は含めず、そのまま残す）を1ファイルにまとめ、`cue import -p spec -o spec/requirements.cue <ファイル>` で取り込む。
+   - `policy` は、移行前に実効だった値（`glossary.yaml` など後から読む側が優先）を確認し、同じ値が生成後も有効になるよう `glossary.yaml` に集約する。
    - 元の `<ドメイン>.yaml` を削除し、`cue export` で `requirements.yaml` を生成する。
    - CLAUDE.md には「要求の正は `spec/`」と明記する。
 

@@ -17,6 +17,12 @@ jobs:
       contents: write
       pull-requests: write
     steps:
+      # GitHub Appを使う場合は、次のステップのコメントを外し、下の token を steps.app.outputs.token に変える
+      # - id: app
+      #   uses: actions/create-github-app-token@v1
+      #   with:
+      #     app-id: ${{ secrets.RELEASE_PLEASE_APP_ID }}
+      #     private-key: ${{ secrets.RELEASE_PLEASE_APP_KEY }}
       - uses: googleapis/release-please-action@v4
         with:
           token: ${{ secrets.RELEASE_PLEASE_TOKEN }}

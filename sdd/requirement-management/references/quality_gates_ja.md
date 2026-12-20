@@ -81,3 +81,8 @@ OKとして扱うのは、承認者本人がClaudeに直接書いた発言だけ
 2. `assets/templates/pull_request_template_ja.md` を `.github/PULL_REQUEST_TEMPLATE.md` に置く。
 3. `assets/templates/issue_*_ja.yml` を `.github/ISSUE_TEMPLATE/` に置く。
 4. CI基盤はGitHub Actionsのみを対象とする。ブランチ保護で各ジョブを必須チェックにする（手順は `branch_release_ja.md`）。
+
+## 既知の限界
+
+- 実機確認の記録（`last_verified` / `verified_by`）は、確認した対象（上限値など）の内容とは紐付けない。同じ要求IDで検証対象を変えたときは、要求の変更承認とは別に、実機確認をやり直して日付を更新する（PRの確認項目に含める）。
+- CUE採用先でも段2は `requirements.yaml` だけを作り直す。旧YAMLの残りは、テンプレートの段2にある「正本が `spec/` だけ」の検査で落とす。
