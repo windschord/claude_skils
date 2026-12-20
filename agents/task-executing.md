@@ -294,7 +294,7 @@ Update docs/sdd/tasks/index.md: タスクID completed
 ### チェック項目
 
 1. **実装 → タスク**: 受入基準達成、ファイル一致、テスト通過
-2. **タスク → 要求**: 要求カバレッジ、`verification` へのテスト登録、`reqctl.py validate --strict --check-tests` の通過（人が確認する検証を持つプロジェクトは `--strict` なし）、PR本文の設計ノートとの一致、過剰実装チェック
+2. **タスク → 要求**: 要求カバレッジ、`verification` へのテスト登録、`reqctl.py validate --strict --check-tests` の通過（人が確認する検証を持つプロジェクトは `--strict` なし）、`reqctl.py trace` の通過、PR本文の設計ノートとの一致、過剰実装チェック
 3. **要求側の問題**: 矛盾や実現不能が判明したら実装で辻褄を合わせず、変更提案を出してユーザー承認を得る
 
 ### 不整合発見時

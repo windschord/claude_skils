@@ -13,7 +13,7 @@ metadata:
 >
 > | 対象 | 既定の記録先 | 旧サブスキル |
 > |------|-------------|-------------|
-> | 要求・ユーザーストーリー・理由 | `requirement-management`（`docs/requirements/*.yaml`） | requirements-defining（非推奨） |
+> | 要求・ユーザーストーリー・理由 | `requirement-management`（`docs/requirements/*.yaml`。CUEありは `spec/` が正） | requirements-defining（非推奨） |
 > | 設計 | PR本文とGitHubコメント（永続化しない） | software-designing（非推奨） |
 > | 要求の整合性チェック | `reqctl.py validate` | sdd-document-management（非推奨） |
 > | タスク | GitHub Issue（`label:sdd:task`） | 変更なし |

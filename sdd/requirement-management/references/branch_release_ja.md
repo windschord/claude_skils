@@ -12,7 +12,7 @@
 | `feat/REQ-xxxx-<要約>` | `main` | 数日以内 | 要求の実装。`draft` の要求を `active` にするのもこのPR |
 | `spec/REQ-xxxx-<要約>` | `main` | 数日以内 | 要求（`spec/`）だけを変える。追加する要求は `draft` にする（実装のないままでは `trace` を通らない） |
 | `fix/<要約>` / `fix/REQ-xxxx-<要約>` | `main` | 数日以内 | 不具合修正 |
-| `docs/<要約>` / `chore/<要約>` | `main` | 数日以内 | 文書・ツールの変更（要求に影響しない） |
+| `docs/<要約>` / `chore/<要約>` | `main` | 数日以内 | 文書・ツールの変更（要求に影響しない）。確認記録（`last_verified` / `verified_by`）の更新も含む |
 
 ### 運用規則
 

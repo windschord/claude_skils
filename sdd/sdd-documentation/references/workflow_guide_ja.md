@@ -43,6 +43,7 @@
 sdd-documentation（オーケストレーター）
     │
     ├── requirement-management（要求管理）
+    │       ├── spec/（CUEを使う場合の要求の正。使わない場合は作らない）
     │       └── docs/requirements/
     │               ├── glossary.yaml
     │               ├── <ドメイン>.yaml

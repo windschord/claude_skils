@@ -81,6 +81,7 @@
 - [ ] `src/path/to/new-file.ts` が作成されている
 - [ ] [具体的な機能が動作すること]
 - [ ] ユニットテストが作成され、すべてパスする
+- [ ] 実装・テストに対応する要求ID（`REQ-xxxx` または `REQ_xxxx`）を残した
 - [ ] ミューテーションスコアが85%以上である（検証: `npx stryker run` 等）
 - [ ] `npm run lint` でエラーが0件である
 - [ ] `npm run typecheck` でエラーが0件である
