@@ -33,7 +33,7 @@ docs/                              # ユーザー向けドキュメント（人�
 ```text
 sdd-documentation（オーケストレーター）
     ├── requirement-management   → docs/requirements/*.yaml（要求・ストーリー・理由・用語・関係）
-    │                               ＋ generated/（自動生成の一覧・追跡表・関係グラフ）
+    │                               ＋ generated/（自動生成の一覧・追跡表・関係グラフ・人の判断が要る箇所の一覧）
     ├── task-planning            → GitHub Issue（デフォルト）/ docs/sdd/tasks/（オプション）
     ├── task-executing           → 実装コード（逆順レビュー付き）
     └── sdd-troubleshooting      → 問題分析・修正タスク（承認フロー付き）
@@ -121,7 +121,7 @@ sdd-documentation（オーケストレーター）
 - **assets/templates/glossary_template_ja.yaml** - 用語集・検査ポリシー雛形
 - **assets/templates/change_proposal_template_ja.md** - 変更提案レポート（承認ゲート用）
 - **assets/templates/pr_design_note_template_ja.md** - PR設計ノート（設計の唯一の記録先）
-- **assets/templates/ci_req_lint_template.yml** - CI設定例（矛盾があればマージ阻止。段1・段2のみの簡易版）
+- **assets/templates/ci_req_lint_template.yml** - CI設定例（`--strict` の簡易版。品質ゲート版を入れたら不要）
 - **assets/templates/ci_quality_gates_template.yml** - 要求充足の5段階品質ゲート（CI）
 - **assets/templates/release_template.yml** - release-please のワークフロー（人の確認ゲート付き）
 - **assets/templates/release_please_config.json** / **release_please_manifest.json** - release-please の設定

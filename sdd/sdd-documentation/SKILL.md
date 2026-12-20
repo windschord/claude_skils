@@ -2,7 +2,7 @@
 name: sdd-documentation
 description: SDDワークフロー全体を統括するオーケストレーター。要求管理・タスク計画・実装・逆順レビューの一連のフローを管理する。複数フェーズにまたがるワークフロー管理、エラー・バグの体系的な分析と修正に使用する。要求は requirement-management、設計はPR本文が既定の記録先であり、requirements-defining と software-designing は非推奨。Do NOT use for 個別フェーズのみの作業（requirement-management、task-planningを直接使用すること）。
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
 ---
 
 # SDD ドキュメンテーションスキル
@@ -215,7 +215,7 @@ docs/sdd/
 要求・ストーリーと実装のずれを機械的に止める工程。詳細は `requirement-management/references/quality_gates_ja.md`。
 
 1. 初回のみ: 品質ゲートのCI・PR/Issueテンプレート・リリース用ワークフローを対象リポジトリに配置し、ブランチ保護で必須化する（ブランチとバージョンの方針は `requirement-management/references/branch_release_ja.md`。配置はユーザー承認後）。
-2. 5段階ゲートを速い順に実行し、すべて通す。失敗したら、その段の原因を直してから再実行する。
+2. 5段階ゲート（段5の形式検証は `spec/model/` の変更時＋毎晩の全体検証）を速い順に実行し、すべて通す。失敗したら、その段の原因を直してから再実行する。
 3. `reqctl.py human-review` の一覧（未確認の実機・手動検証、期限切れ、要求欠落の疑い）をユーザーに提示し、承認を得る。**承認なしに完了としない。実機・手動の確認と承認は人（ユーザー）がClaudeに会話で直接OKを伝え、ClaudeがPRに承認記録を残す。OKなしに確認日・確認者を書かない。**
 
 **各ステップの所要時間目安**: 1ステップあたり3-10分。10分を超える場合は作業が肥大化している可能性があるため、スコープを見直すこと。

@@ -47,6 +47,11 @@
 | `E-NOVERIFY` | `active` な要求に `verification` がない | テスト・計測・手動確認のいずれかを定義する |
 | `E-ORPHAN-US` | ストーリーに有効な要求が1件も紐付いていない | 要求側に `stories: [<ID>]` を追加する |
 | `E-TESTMISS` | `--check-tests` 時、テストファイルが存在しない | パスを直すか、テストを実装する |
+| `E-VERIFIER-AI` | `verified_by` がAI・botの名前 | 実機・手動の確認は人が行う。人名の誤判定は `policy.human_verifiers` に登録する |
+| `E-TRACE-NOIMPL` | `trace`: 有効な機能要求のIDが `--src` にない | 実装にIDを残す。実装のない要求は `draft` にする |
+| `E-TRACE-NOTEST` | `trace`: `test` / `acceptance` を持つ要求のIDが `--tests` にない | テストにIDを残す |
+| `E-TRACE-UNKNOWN` | `trace`: レジストリにないIDを参照している | 要求を追加するか、要求外の実装を除く |
+| `E-TRACE-RETIRED` | `trace`: 廃止・置換済みの要求を参照している | 参照を新しい要求に付け替える |
 
 ## 警告（WARN）
 
@@ -63,6 +68,11 @@
 | `W-TERM-UNDEF` | 用語集にない語を `terms` に書いた | 用語集に定義を追加する |
 | `W-DUP` | 要求文が90%以上類似 | 統合するか、違いが分かる文言に直す |
 | `W-ORPHAN-REQ` | 機能要求がどのストーリーにも紐付いていない | 紐付けるか、`type` を `constraint` に見直す |
+| `W-UNCONFIRMED` | `manual` / `acceptance` が一度も確認されていない | 人が確認し、承認フロー（`quality_gates_ja.md`）で記録する |
+| `W-MANUAL-STALE` | 最終確認から `manual_stale_days` 超過 | 再確認する |
+| `W-VERIFIER` | `last_verified` があるのに `verified_by` がない | 確認者の名前を書く |
+| `W-METHOD` | `method`（device / manual）がない | 種別を書く |
+| `W-ACCEPT-OBSERVABLE` | `acceptance` に `observable` がない | ユーザーが観測できる合格条件を書く |
 | `W-UNIT` | 同一 `subject` で単位が混在 | 単位を統一する。統一するまで数値矛盾は検出されない |
 
 ## 矛盾検出のしくみ

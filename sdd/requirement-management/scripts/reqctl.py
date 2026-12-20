@@ -3,7 +3,7 @@
 
 サブコマンド:
   validate  レジストリの構造・参照・矛盾を検査する
-  generate  index.md / traceability.md / graph.md を生成する
+  generate  index.md / traceability.md / graph.md / human_review.md を生成する
   impact    指定IDの影響範囲（依存・被依存・ストーリー・検証）を出力する
   next-id   次に採番すべきIDを出力する
   stats     要求・ストーリーの件数サマリを出力する
@@ -42,9 +42,10 @@ REQ_STATUS = {"draft", "active", "deprecated", "superseded"}
 REQ_PRIORITY = {"must", "should", "could", "wont"}
 STORY_STATUS = {"draft", "active", "done", "dropped"}
 VERIFY_KINDS = {"test", "manual", "review", "metric", "acceptance"}
+VERIFY_METHODS = {"device", "manual"}
 MANUAL_KINDS = {"manual", "acceptance"}  # 人または実起動で確認する検証手段
 DEFAULT_MANUAL_STALE_DAYS = 180
-AI_VERIFIER_RE = re.compile(r"claude|copilot|gpt|gemini|\[bot\]|(^|[-_ ])(bot|ai)($|[-_ ])", re.IGNORECASE)
+AI_VERIFIER_RE = re.compile(r"claude|copilot|gpt|gemini|\[bot\]|(^|[-_ ])bot($|[-_ ])", re.IGNORECASE)
 OPS = {"<", "<=", ">", ">=", "==", "!="}
 
 LIVE_STATUS = {"draft", "active"}  # 生きている要求
@@ -785,23 +786,34 @@ def check_coverage(reg: Registry, check_tests: bool, repo_root: Path) -> list[di
 
 
 def check_verification_meta(reg: Registry) -> list[dict]:
-    """実起動受入・手動検証のメタ情報（観測結果・最終確認日・確認者）を検査する."""
+    """実起動受入・手動検証のメタ情報（観測結果・種別・最終確認日・確認者）を検査する."""
     out = []
     stale = int(reg.policy.get("manual_stale_days", DEFAULT_MANUAL_STALE_DAYS))
+    human_ok = set(reg.policy.get("human_verifiers") or [])
     for rid, r in reg.requirements.items():
         if r.get("status") != "active":
             continue
         for v in r.get("verification") or []:
             if not isinstance(v, dict) or v.get("kind") not in MANUAL_KINDS:
                 continue
-            ref = v.get("ref")
-            if v["kind"] == "acceptance" and not v.get("observable"):
+            ref, kind = v.get("ref"), v["kind"]
+            if kind == "acceptance" and not v.get("observable"):
                 out.append(finding(LEVEL_WARN, "W-ACCEPT-OBSERVABLE", rid,
                                    f"acceptance({ref}) に observable（ユーザーが観測できる合格条件）がありません"))
+            method = v.get("method")
+            if method is None:
+                out.append(finding(LEVEL_WARN, "W-METHOD", rid, f"{kind}({ref}) に method（device / manual）がありません"))
+            elif method not in VERIFY_METHODS:
+                out.append(finding(LEVEL_ERROR, "E-SCHEMA", rid, f"method が不正です: {method!r}（許容: {sorted(VERIFY_METHODS)}）"))
+            who = v.get("verified_by")
+            if who and str(who) not in human_ok and AI_VERIFIER_RE.search(str(who)):
+                out.append(finding(LEVEL_ERROR, "E-VERIFIER-AI", rid,
+                                   f"verified_by が人ではありません: {who}",
+                                   "実機・手動の確認は人が行う。人名が誤判定されたときは policy.human_verifiers に登録する"))
             last = v.get("last_verified")
             if not last:
                 out.append(finding(LEVEL_WARN, "W-UNCONFIRMED", rid,
-                                   f"{v['kind']}({ref}) は一度も確認されていません（last_verified 未記入）"))
+                                   f"{kind}({ref}) は一度も確認されていません（last_verified 未記入）"))
                 continue
             try:
                 age = (datetime.date.today() - _parse_date(last)).days
@@ -809,15 +821,11 @@ def check_verification_meta(reg: Registry) -> list[dict]:
                 out.append(finding(LEVEL_ERROR, "E-SCHEMA", rid,
                                    f"last_verified の日付書式が不正です: {last}（YYYY-MM-DD）"))
                 continue
-            if v.get("verified_by") and AI_VERIFIER_RE.search(str(v["verified_by"])):
-                out.append(finding(LEVEL_ERROR, "E-VERIFIER-AI", rid,
-                                   f"verified_by が人ではありません: {v['verified_by']}（実機・手動の確認は人が行う）"))
-            if not v.get("verified_by"):
-                out.append(finding(LEVEL_WARN, "W-VERIFIER", rid,
-                                   f"{v['kind']}({ref}) に verified_by（確認者）がありません"))
+            if not who:
+                out.append(finding(LEVEL_WARN, "W-VERIFIER", rid, f"{kind}({ref}) に verified_by（確認者）がありません"))
             if age > stale:
                 out.append(finding(LEVEL_WARN, "W-MANUAL-STALE", rid,
-                                   f"{v['kind']}({ref}) の最終確認から {age} 日経過しています（しきい値 {stale} 日）"))
+                                   f"{kind}({ref}) の最終確認から {age} 日経過しています（しきい値 {stale} 日）"))
     return out
 
 
@@ -1018,22 +1026,26 @@ def collect_human_items(reg: Registry, today: datetime.date | None = None) -> li
             if not isinstance(v, dict):
                 continue
             kind, ref = v.get("kind"), v.get("ref")
-            if kind == "review":
-                items.append(("人のレビューが合格条件", rid, f"review({ref})"))
+            if kind in {"review", "metric"}:
+                items.append(("検証手段の確認", rid, f"{kind}({ref}) 形だけでなく、要求を確かめる手段になっているか"))
             if kind not in MANUAL_KINDS:
                 continue
+            how = f"{kind}({ref}, {v.get('method') or '種別未記入'})"
             last = v.get("last_verified")
             if not last:
-                items.append(("未確認", rid, f"{kind}({ref}) 未確認"))
+                items.append(("未確認", rid, f"{how} 未確認"))
                 continue
-            who = v.get("verified_by") or "確認者不明"
+            who = v.get("verified_by")
+            if not who:
+                items.append(("確認者なし", rid, f"{how} 最終確認 {last} だが確認者が未記入"))
+                who = "確認者不明"
             try:
                 age = (today - _parse_date(last)).days if today else None
             except ValueError:
-                items.append(("日付不正", rid, f"{kind}({ref}) last_verified={last}"))
+                items.append(("日付不正", rid, f"{how} last_verified={last}"))
                 continue
             if age is not None and age > stale:
-                items.append(("期限切れ", rid, f"{kind}({ref}) 最終確認 {last}（{who}）から {age} 日"))
+                items.append(("期限切れ", rid, f"{how} 最終確認 {last}（{who}）から {age} 日"))
     for sid, s in sorted(reg.stories.items()):
         if s.get("status") != "dropped" and not reg.story_reqs(sid):
             items.append(("要求欠落の疑い", sid, "ストーリーを満たす要求がない"))
@@ -1054,7 +1066,7 @@ def run_human_review(reg: Registry, check: bool) -> int:
     """期限切れを含めた一覧を表示する。--check で未確認・期限切れがあれば exit 1."""
     items = collect_human_items(reg, datetime.date.today())
     print(gen_human_review(reg, datetime.date.today()), end="")
-    blocking = {"未確認", "期限切れ", "日付不正"}
+    blocking = {"未確認", "確認者なし", "期限切れ", "日付不正"}
     return 1 if check and any(c in blocking for c, _, _ in items) else 0
 
 
@@ -1085,6 +1097,10 @@ def scan_req_refs(paths: list[Path]) -> dict[str, set[str]]:
 
 def run_trace(reg: Registry, src: list[Path], tests: list[Path]) -> int:
     """要求とコード・テストの対応を突合し、漏れと要求外の参照を報告する."""
+    missing = [str(p) for p in src + tests if not p.exists()]
+    if missing:
+        sys.stderr.write(f"--src / --tests のパスが存在しません: {', '.join(missing)}\n")
+        return 3
     code_refs, test_refs = scan_req_refs(src), scan_req_refs(tests)
     findings = []
     for rid, r in sorted(reg.requirements.items()):
@@ -1204,7 +1220,7 @@ def main(argv=None) -> int:
     p_val.add_argument("--check-tests", action="store_true", help="verification が指すテストファイルの存在も確認する")
     p_val.add_argument("--repo-root", default=".", help="テストファイル存在確認の基準ディレクトリ")
 
-    p_gen = sub.add_parser("generate", help="index/traceability/graph を生成する")
+    p_gen = sub.add_parser("generate", help="index/traceability/graph/human_review を生成する")
     p_gen.add_argument("--out", default=None, help="出力先（既定: <dir>/generated）")
 
     p_imp = sub.add_parser("impact", help="影響範囲を出力する")

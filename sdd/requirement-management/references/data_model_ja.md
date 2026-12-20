@@ -79,7 +79,7 @@
 | `last_verified` | 最終確認日 `YYYY-MM-DD` |
 | `verified_by` | 確認者 |
 
-`policy.manual_stale_days`（既定180）を超えた確認は期限切れとして警告する。
+`method` が不正なら `E-SCHEMA`。`policy.manual_stale_days`（既定180）を超えた確認は期限切れとして警告する。
 
 `kind: test` の `ref` は `validate --check-tests` で `::` より前のパスの実在を確認する。
 
@@ -112,6 +112,7 @@
 | `multi_value_keys` | `[]` | 複数値を取ってよい `asserts` のキー。ここに入れた key は値の食い違いを矛盾としない |
 | `stale_days` | `365` | `decided_at` からこの日数を超えると鮮度警告 |
 | `manual_stale_days` | `180` | 手動・受入検証の `last_verified` からこの日数を超えると期限切れ警告 |
+| `human_verifiers` | `[]` | `E-VERIFIER-AI` の判定から外す人名（AI・botに見える名前の人用） |
 
 ## 矛盾検出のための構造化フィールド
 

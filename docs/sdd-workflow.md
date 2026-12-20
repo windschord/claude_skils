@@ -133,7 +133,7 @@ TodoWriteにタスク一覧を同期し、進捗を可視化します。
 
 ### Phase 6.5: 充足検証
 
-CIの5段階品質ゲート（仕様検証 → 再生成の差分ゼロ → 要求IDトレース → 受入・契約テスト → 形式検証）を通し、`reqctl.py human-review` の一覧（未確認の実機・手動検証、期限切れ、要求欠落の疑い）を人が承認します。詳細は `sdd/requirement-management/references/quality_gates_ja.md`。
+CIの5段階品質ゲート（仕様検証 → 再生成の差分ゼロ → 要求IDトレース → 受入・契約テスト → 形式検証。形式検証は `spec/model/` の変更時＋毎晩の全体検証）を通し、`reqctl.py human-review` の一覧（未確認の実機・手動検証、期限切れ、要求欠落の疑い）を人が承認します。詳細は `sdd/requirement-management/references/quality_gates_ja.md`。
 
 ### Phase 7: 実装逆順レビュー
 

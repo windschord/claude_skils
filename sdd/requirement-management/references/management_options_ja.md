@@ -27,7 +27,7 @@
 
 要求を構造化YAMLで持ち、Pythonスクリプトが構造・参照・矛盾を検査する。人が読む一覧・トレーサビリティ表・関係グラフは生成物として自動出力する。
 
-- **正**: `docs/requirements/*.yaml`
+- **正**: `docs/requirements/*.yaml`（CUEを使うプロジェクトは `spec/` のCUEが正で、このYAMLは生成物）
 - **検査**: `reqctl.py validate`（CIで強制）
 - **閲覧**: `generated/index.md` / `traceability.md` / `graph.md`
 

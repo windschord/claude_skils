@@ -17,6 +17,7 @@ metadata:
 | 永続化しないもの | 設計書、アーキテクチャ図、API仕様、タスク詳細 |
 | 設計の扱い | 実装時に必ず行うが、記録先はPR本文とGitHubコメントのみ（レジストリにはPRのURLだけ残す） |
 | テストの合格条件 | すべての有効要求に検証手段があり、全ユーザーストーリーが要求で覆われていること |
+| 要求の正 | リポジトリ直下 `spec/` のCUE（`docs/requirements/*.yaml` は `cue export` の生成物）。CUEを使わないプロジェクトは `docs/requirements/<ドメイン>.yaml` が正で、手編集する |
 | 削除の扱い | 物理削除は禁止。`deprecated` / `superseded` として理由付きで残す（墓標） |
 
 このスキルは `requirements-defining` / `software-designing` / `sdd-document-management` の移行先です。これらは非推奨であり、併用は想定していません。既存の `docs/sdd/` からの移行手順は `references/migration_from_sdd_ja.md` を参照してください。
@@ -24,13 +25,15 @@ metadata:
 ## ディレクトリ構成
 
 ```text
+spec/                        # CUEを使う場合の正（schema.cue / requirements.cue / model/ / formal/）。詳細は references/repo_layout_ja.md
 docs/requirements/
 ├── glossary.yaml            # 用語集＋ポリシー（曖昧語・多値キー・鮮度しきい値）
-├── <ドメイン>.yaml           # 要求とストーリー（ファイル分割は自由）
+├── <ドメイン>.yaml           # 要求とストーリー（CUEありは生成物。手編集しない）
 └── generated/               # 自動生成（手で編集しない・レビュー対象）
     ├── index.md             # 全要求一覧＋墓標
     ├── traceability.md      # ストーリー→要求→検証 マトリクス
-    └── graph.md             # Mermaid関係グラフ
+    ├── graph.md             # Mermaid関係グラフ
+    └── human_review.md      # 人の判断が要る箇所の一覧
 ```
 
 ## 中核ルール（破ってはならない不変条件）
@@ -69,12 +72,12 @@ python3 scripts/reqctl.py stats                        # 件数サマリ
 
 ### 0. 初期化（レジストリが存在しない場合）
 
-1. `docs/requirements/` を作成する。
+1. `docs/requirements/` を作成する。CUEを使うなら、あわせて `spec/` を作り、`assets/templates/spec_schema_template.cue` を `spec/schema.cue` に置く（要求は `spec/requirements.cue`、出力は `docs/requirements/requirements.yaml`）。
 2. `assets/templates/glossary_template_ja.yaml` を読み込み、`glossary.yaml` としてコピーして用語を埋める。
 3. `assets/templates/requirements_registry_template_ja.yaml` を読み込み、`<ドメイン>.yaml` としてコピーする。
 4. `scripts/reqctl.py` をプロジェクトの `scripts/` にコピーするか、スキルのパスを直接実行する。
 5. `validate` → `generate` を実行して初期状態を確定する。
-6. 品質ゲートを導入する（`references/quality_gates_ja.md` の「導入手順」）。CI・PR・Issueテンプレートを配置し、ブランチ保護で必須化する。ブランチとバージョンの方針は `references/branch_release_ja.md`、フォルダ構成は `references/repo_layout_ja.md`（要求の正はルート直下の `spec/` のCUE）。`ci_req_lint_template.yml` は段1・段2だけの簡易版。
+6. 品質ゲートを導入する（`references/quality_gates_ja.md` の「導入手順」）。CI・PR・Issueテンプレートを配置し、ブランチ保護で必須化する。ブランチとバージョンの方針は `references/branch_release_ja.md`、フォルダ構成は `references/repo_layout_ja.md`（要求の正はルート直下の `spec/` のCUE）。`ci_req_lint_template.yml` は `--strict` で警告もエラーにする簡易版（段1・段2相当）。手動・受入検証を使うと未確認の警告で落ちるため、品質ゲート版を入れたら簡易版は置かない。
 
 ### 1. 要求の追加
 
@@ -82,7 +85,7 @@ python3 scripts/reqctl.py stats                        # 件数サマリ
 ステップ 1/6: 情報分類（明示された情報／不明な情報を分ける）
 ステップ 2/6: 不明点をユーザーに質問（推測で埋めない）
 ステップ 3/6: 既存要求との衝突を先に調べる（同じ subject/key を持つ要求を impact で確認）
-ステップ 4/6: next-id で採番し、要求とストーリーをYAMLに追記
+ステップ 4/6: next-id で採番し、要求とストーリーを正（CUEありは spec/requirements.cue、なしはYAML）に追記。CUEありは cue export で YAML を再生成
 ステップ 5/6: validate を実行し、エラーゼロになるまで修正
 ステップ 6/6: generate で generated/ を更新し、差分をユーザーに提示して承認を得る
 ```
@@ -95,7 +98,7 @@ python3 scripts/reqctl.py stats                        # 件数サマリ
 ステップ 1/6: impact <ID> で影響範囲（被依存要求・ストーリー・テスト・同一subject）を取得
 ステップ 2/6: change_proposal_template_ja.md を読み込み、変更提案レポートを作成
 ステップ 3/6: ★ ユーザー承認 ★（必須ゲート）
-ステップ 4/6: YAMLを変更し、rationale.why を更新（理由が変わったなら理由も書き換える）
+ステップ 4/6: 正（CUEありは spec/、なしはYAML）を変更し、rationale.why を更新（理由が変わったなら理由も書き換える）
 ステップ 5/6: validate --strict を実行し、波及した矛盾をすべて解消
 ステップ 6/6: generate → 差分提示
 ```
@@ -110,7 +113,7 @@ python3 scripts/reqctl.py stats                        # 件数サマリ
 ステップ 1/5: impact <ID> で、その要求に依存している要求とストーリーを特定
 ステップ 2/5: 依存元の扱いを決める（同時廃止／付け替え／置換）
 ステップ 3/5: ★ ユーザー承認 ★
-ステップ 4/5: status を deprecated（単純廃止）または superseded（置換）にし、rationale.retired_why を記入。
+ステップ 4/5: 正（CUEありは spec/）で status を deprecated（単純廃止）または superseded（置換）にし、rationale.retired_why を記入。
               置換の場合は新要求に supersedes: [旧ID] を書く
 ステップ 5/5: validate → generate
 ```
@@ -130,11 +133,11 @@ python3 scripts/reqctl.py stats                        # 件数サマリ
 
 要求と実装のずれを、次の順で機械的に止める。詳細と限界は `references/quality_gates_ja.md`。
 
-1. 5段階ゲート（仕様検証 → 再生成の差分ゼロ → 要求IDトレース → 受入・契約テスト → 形式検証）を、速い順にCIで実行する。前段が失敗したら後段は走らせない。
+1. 5段階ゲート（仕様検証 → 再生成の差分ゼロ → 要求IDトレース → 受入・契約テスト → 形式検証。段5は `spec/model/` の変更時＋毎晩の全体検証）を、速い順にCIで実行する。前段が失敗したら後段は走らせない。
 2. 実装・テストに要求IDを必ず残す（残さないと `trace` が実装漏れとして落とす）。
 3. 合格条件は、ユーザーが観測できる結果で書く（`kind: acceptance` ＋ `observable`）。
-4. 実機・手動検証には `last_verified` / `verified_by` を持たせる。確認して承認するのは人。人のOK（Claudeとの会話での明示的なOK）を受けたあとに限り、Claudeが承認記録をPRコメントに残し、承認者の名前で書き込む（手順は `quality_gates_ja.md`）。
-5. `human-review` の一覧（未確認・期限切れ・要求欠落の疑い）を人が確認し、承認する。実機確認の承認はユーザー本人がClaudeに会話で直接OKを伝え、Claudeがそれを承認コメントとしてPRに記録する。**要求の欠落と検証不能は機械で確定できない**ため、一覧にして人が判断する。
+4. 実機・手動検証には `last_verified` / `verified_by` を持たせる。書くのは、人のOKを受けたあとの承認記録に沿った値だけ（手順は `quality_gates_ja.md` の承認フロー）。
+5. `human-review` の一覧（未確認・期限切れ・要求欠落の疑い）を人が確認し、承認する。承認は、ユーザー本人がClaudeに直接OKを伝え、ClaudeがPRコメントに記録する。**要求の欠落と検証不能は機械で確定できない**ため、一覧にして人が判断する。
 
 ### 6. 定期点検
 
@@ -161,7 +164,7 @@ python3 scripts/reqctl.py stats                        # 件数サマリ
 - 要求の変更・廃止・置換
 - 既存要求との衝突を `conflicts_with` で許容する判断
 - 要求の優先度（`priority`）の変更
-- 品質ゲートの必須化・緩和、ブランチ保護の変更、リリースバージョンの確定
+- 品質ゲートの必須化・緩和、ブランチ保護の変更、リリース用PRのマージ（＝リリースの承認）
 - `human-review` の一覧への最終承認（未確認の検証を許容してリリースする判断を含む）
 - レジストリの分割・移動などの構成変更
 
@@ -177,7 +180,7 @@ python3 scripts/reqctl.py stats                        # 件数サマリ
 - `assets/templates/glossary_template_ja.yaml`: 用語集・ポリシー雛形
 - `assets/templates/change_proposal_template_ja.md`: 変更提案レポート
 - `assets/templates/pr_design_note_template_ja.md`: PR設計ノート
-- `assets/templates/ci_req_lint_template.yml`: CI設定例（段1・段2のみの簡易版）
+- `assets/templates/ci_req_lint_template.yml`: CI設定例（`--strict` の簡易版。品質ゲート版を入れたら不要）
 - `assets/templates/ci_quality_gates_template.yml`: 5段階の品質ゲート
 - `assets/templates/release_template.yml`: release-please のワークフロー（リリース用PRに人の確認ゲート付き）
 - `assets/templates/release_please_config.json` / `release_please_manifest.json`: release-please の設定

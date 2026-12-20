@@ -22,4 +22,4 @@ body:
     validations: { required: true }
   - type: markdown
     attributes:
-      value: 完了時は、レジストリの `last_verified`（最終確認日）と `verified_by`（確認者）を更新するPRを出してください。
+      value: 確認したら、Claudeに「OK」と伝えてください。ClaudeがPRコメントに承認を記録し、`last_verified`（最終確認日）と `verified_by`（確認者）を更新します。

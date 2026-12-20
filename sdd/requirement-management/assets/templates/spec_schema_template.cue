@@ -2,8 +2,8 @@ package spec
 
 import "strings"
 
-// 要求レジストリのスキーマ（reqctl.py の data_model と同じ内容）。
-// 要求の正は spec/ の CUE。docs/requirements/*.yaml は cue export の生成物。
+// 要求レジストリのスキーマ（data_model_ja.md の主要項目。measures などの詳細は reqctl.py が検査する）。
+// 要求・ストーリーは spec/requirements.cue の1ファイルに書く。docs/requirements/requirements.yaml は cue export の生成物。
 
 #ID:      =~"^REQ-[0-9]{3,}$"
 #StoryID: =~"^US-[0-9]{3,}$"
@@ -53,6 +53,8 @@ import "strings"
 	i_want:  string & != ""
 	so_that: string & != ""
 	status?: "draft" | "active" | "done" | "dropped"
+	rationale?: {...}
+	...
 }
 
 requirements: [...#Requirement]
