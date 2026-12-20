@@ -58,7 +58,7 @@
 | `verified_by` | 確認者 |
 
 - **確認して承認するのは人**。AIが自分の判断で `last_verified` / `verified_by` を書いてはならない。`verified_by` にAI・botの名前があると `E-VERIFIER-AI` で落ちる。
-- `reqctl.py human-review` が、未確認と期限切れ（`policy.manual_stale_days`、既定180日）を一覧にする（確認者なし・検証手段の妥当性・要求欠落の疑いも含む）。`generate` は同じ一覧を `generated/human_review.md` に出す（日付依存の期限切れは含めない）。
+- `reqctl.py human-review` が、未確認と期限切れ（`policy.manual_stale_days`、既定180日）を一覧にする（確認者なし・検証手段の妥当性・要求欠落の疑いも含む）。`generate` は同じ一覧を `generated/human_review.md` に出す（日付に依存する期限切れ・日付不正は含めない）。
 - リリース前は `human-review --check` を実行する。未確認・確認者なし・期限切れ・日付不正（未来日付を含む）があれば exit 1。要求が0件のレジストリでは失敗する（`--dir` の誤りを素通りさせないため。`trace` も同じ）。
 - **人の承認が必須になる場所**: 通常のPRは、PRテンプレートの確認チェックと承認コメント。リリースは、リリース用PRの `human-review-gate`（失敗条件は上の `--check` と同じ）。
 

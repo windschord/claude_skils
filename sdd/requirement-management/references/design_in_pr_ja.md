@@ -19,9 +19,9 @@
 3. PR本文に設計ノートを書く（assets/templates/pr_design_note_template_ja.md）
 4. テストを書く。テスト名に要求IDを含める（例: test_REQ_0002_login_latency）
 5. 実装する
-6. 要求の verification にテスト参照を登録する
+6. 要求の verification にテスト参照を登録する（CUEありは `spec/` に書き、`cue export` で再生成する）
 7. validate --check-tests を実行する
-8. design_refs にPRのURLを追加する（URLのみ）。理由そのものが変わった場合は rationale も更新する
+8. design_refs にPRのURLを追加する（CUEありは同様に `spec/` へ。URLのみ）。理由そのものが変わった場合は rationale も更新する
 ```
 
 ## PRに書くこと・書かないこと
@@ -64,6 +64,6 @@
 - [ ] 変更した要求IDがPR本文に列挙されている
 - [ ] 設計ノートに代替案と却下理由が書かれている
 - [ ] 新規・変更要求に対応するテストがある
-- [ ] `validate --strict --check-tests` がCIで通っている
+- [ ] CI（品質ゲート、または `validate --strict --check-tests`）が通っている
 - [ ] `generated/` が再生成済みで、手編集されていない
 - [ ] 設計内容がレジストリのYAMLに漏れ出していない（`rationale` に実現方式が書かれていないか）
