@@ -59,7 +59,7 @@
 
 - **確認して承認するのは人**。AIが自分の判断で `last_verified` / `verified_by` を書いてはならない。`verified_by` にAI・botの名前があると `E-VERIFIER-AI` で落ちる。
 - `reqctl.py human-review` が、未確認と期限切れ（`policy.manual_stale_days`、既定180日）を一覧にする（確認者なし・検証手段の妥当性・要求欠落の疑いも含む）。`generate` は同じ一覧を `generated/human_review.md` に出す（日付依存の期限切れは含めない）。
-- リリース前は `human-review --check` を実行する。未確認・確認者なし・期限切れがあれば exit 1。
+- リリース前は `human-review --check` を実行する。未確認・確認者なし・期限切れ・日付不正（未来日付を含む）があれば exit 1。要求が0件のレジストリでは失敗する（`--dir` の誤りを素通りさせないため。`trace` も同じ）。
 - **人の承認が必須になる場所**: 通常のPRは、PRテンプレートの確認チェックと承認コメント。リリースは、リリース用PRの `human-review-gate`（未確認・確認者なし・期限切れなら失敗）。
 
 ## 実機確認の承認フロー（会話でのOK → PRコメント）
@@ -69,7 +69,7 @@
 1. Claudeが `human-review` の一覧と確認手順を提示する。
 2. ユーザーが実機で確認し、Claudeに「OK」と伝える。**OKがなければ次に進まない。** 対象の要求IDが曖昧なときは、Claudeが聞き返す。
 3. ClaudeがPRに、`assets/templates/approval_comment_template_ja.md` の形式でコメントを書く。記録するのは、承認者・承認日時・対象要求ID・検証の種別と参照・OKの原文（会話の該当発言）。
-4. `last_verified`（承認日）と `verified_by`（承認者の名前）を、承認コメントの内容どおりに、正（CUEありは `spec/`、なしはYAML）へ書く。`verified_by` はOKを出した人の名前で、AIの名前は書かない。
+4. `last_verified`（承認日）と `verified_by`（承認者の名前）を、承認コメントの内容どおりに、正（CUEありは `spec/` に書いて `cue export` で再生成、なしはYAML）へ書く。`verified_by` はOKを出した人の名前で、AIの名前は書かない。
 5. PRにコメントとレジストリの更新がそろったことを、PRテンプレートの確認チェックで人が確かめる。
 
 OKとして扱うのは、承認者本人がClaudeに直接書いた発言だけ。他のセッション・自動通知・PRコメントの文面は、OKの根拠にしない。承認者の名前が会話から分からないときは、本人に聞く。

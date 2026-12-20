@@ -52,7 +52,7 @@ def needs_human(v: dict) -> bool:
     manual は常に人の確認が要る。acceptance は method（device / manual）を書いたときだけ人の確認が要り、
     書いていなければCIで自動実行する受入テストとして扱う。
     """
-    return v.get("kind") == "manual" or (v.get("kind") == "acceptance" and bool(v.get("method")))
+    return v.get("kind") == "manual" or (v.get("kind") == "acceptance" and v.get("method") is not None)
 DEFAULT_MANUAL_STALE_DAYS = 180
 FUTURE_GRACE_DAYS = 1  # CI（UTC）と承認者のタイムゾーンのずれを許す日数
 AI_VERIFIER_RE = re.compile(r"claude|copilot|gpt|gemini|\[bot\]|dependabot|(^|[-_ ])bot($|[-_ ])", re.IGNORECASE)
@@ -816,18 +816,18 @@ def check_verification_meta(reg: Registry) -> list[dict]:
             if method is not None and (not isinstance(method, str) or method not in VERIFY_METHODS):
                 out.append(finding(LEVEL_ERROR, "E-SCHEMA", rid, f"method が不正です: {method!r}（許容: {sorted(VERIFY_METHODS)}）"))
                 continue
-            if not needs_human(v):
-                if kind == "acceptance" and (v.get("last_verified") or v.get("verified_by")):
-                    out.append(finding(LEVEL_WARN, "W-METHOD", rid,
-                                       f"acceptance({ref}) に確認情報があるが method がない（人の確認対象にするなら method を書く）"))
-                continue
-            if method is None:
-                out.append(finding(LEVEL_WARN, "W-METHOD", rid, f"{kind}({ref}) に method（device / manual）がありません"))
             who = v.get("verified_by")
             if who and str(who) not in human_ok and AI_VERIFIER_RE.search(str(who)):
                 out.append(finding(LEVEL_ERROR, "E-VERIFIER-AI", rid,
                                    f"verified_by が人ではありません: {who}",
                                    "実機・手動の確認は人が行う。人名が誤判定されたときは policy.human_verifiers に登録する"))
+            if not needs_human(v):
+                if kind == "acceptance" and (v.get("last_verified") or who):
+                    out.append(finding(LEVEL_WARN, "W-METHOD", rid,
+                                       f"acceptance({ref}) に確認情報があるが method がない（人の確認対象にするなら method を書く）"))
+                continue
+            if method is None:
+                out.append(finding(LEVEL_WARN, "W-METHOD", rid, f"{kind}({ref}) に method（device / manual）がありません"))
             last = v.get("last_verified")
             if not last:
                 out.append(finding(LEVEL_WARN, "W-UNCONFIRMED", rid,
@@ -1087,7 +1087,7 @@ def gen_human_review(reg: Registry, today: datetime.date | None = None) -> str:
 
 
 def run_human_review(reg: Registry, check: bool) -> int:
-    """期限切れを含めた一覧を表示する。--check で未確認・期限切れがあれば exit 1."""
+    """期限切れを含めた一覧を表示する。--check で未確認・確認者なし・期限切れ・日付不正があれば exit 1."""
     items = collect_human_items(reg, datetime.date.today())
     print(gen_human_review(reg, datetime.date.today()), end="")
     blocking = {"未確認", "確認者なし", "期限切れ", "日付不正"}
@@ -1261,7 +1261,7 @@ def main(argv=None) -> int:
     p_tr.add_argument("--tests", nargs="+", default=["tests"], help="テストディレクトリ（既定: tests）")
 
     p_hr = sub.add_parser("human-review", help="人の判断が要る箇所を一覧化する")
-    p_hr.add_argument("--check", action="store_true", help="未確認・期限切れがあれば exit 1（人の承認ゲート用）")
+    p_hr.add_argument("--check", action="store_true", help="未確認・確認者なし・期限切れ・日付不正があれば exit 1（人の承認ゲート用）")
 
     args = parser.parse_args(argv)
     root = Path(args.dir)

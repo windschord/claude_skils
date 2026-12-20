@@ -76,7 +76,7 @@
 |-----------|------|
 | `observable` | acceptance の合格条件。ユーザーが観測できる結果 |
 | `method` | `device`（実機）／`manual`（手動） |
-| `last_verified` | 最終確認日 `YYYY-MM-DD` |
+| `last_verified` | 最終確認日 `YYYY-MM-DD`。翌日までは許す（CIはUTCで、承認者のタイムゾーンとずれるため）。それより先の日付は `E-SCHEMA` |
 | `verified_by` | 確認者 |
 
 `method` が不正なら `E-SCHEMA`。`policy.manual_stale_days`（既定180）を超えた確認は期限切れとして警告する。

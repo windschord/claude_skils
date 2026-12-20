@@ -61,7 +61,7 @@ python3 scripts/reqctl.py impact REQ-0002              # 変更前の影響範�
 python3 scripts/reqctl.py next-id req                  # 次の採番
 python3 scripts/reqctl.py stats                        # 件数サマリ
 python3 scripts/reqctl.py trace --src src --tests tests  # コード・テストの要求ID参照を突合
-python3 scripts/reqctl.py human-review [--check]       # 人の判断が要る箇所の一覧（--checkで未確認・期限切れをexit 1）
+python3 scripts/reqctl.py human-review [--check]       # 人の判断が要る箇所の一覧（--checkで未確認・確認者なし・期限切れ・日付不正をexit 1）
 ```
 
 `--dir` でレジストリの場所を変更できます（既定 `docs/requirements`）。
@@ -77,7 +77,7 @@ python3 scripts/reqctl.py human-review [--check]       # 人の判断が要る�
 3. CUEなしのとき: `assets/templates/requirements_registry_template_ja.yaml` を読み込み、`<ドメイン>.yaml` としてコピーする。CUEありのとき: `spec/requirements.cue` に要求を書き、`cue export ./spec --out yaml > docs/requirements/requirements.yaml` で生成する（雛形の項目名は同じ）。
 4. `scripts/reqctl.py` をプロジェクトの `scripts/` にコピーするか、スキルのパスを直接実行する。
 5. `validate` → `generate` を実行して初期状態を確定する。
-6. 品質ゲートを導入する（`references/quality_gates_ja.md` の「導入手順」）。CI・PR・Issueテンプレートを配置し、ブランチ保護で必須化する。ブランチとバージョンの方針は `references/branch_release_ja.md`、フォルダ構成は `references/repo_layout_ja.md`（要求の正はルート直下の `spec/` のCUE）。`ci_req_lint_template.yml` は `--strict` で警告もエラーにする簡易版（段1・段2相当）。手動・受入検証を使うと未確認の警告で落ちるため、品質ゲート版を入れたら簡易版は置かない。
+6. 品質ゲートを導入する（`references/quality_gates_ja.md` の「導入手順」）。CI・PR・Issueテンプレートを配置し、ブランチ保護で必須化する。ブランチとバージョンの方針は `references/branch_release_ja.md`、フォルダ構成は `references/repo_layout_ja.md`（要求の正はルート直下の `spec/` のCUE）。`ci_req_lint_template.yml` は `--strict` で警告もエラーにする簡易版（段1・段2相当）。人が確認する検証を使うと未確認の警告で落ちるため、品質ゲート版を入れたら簡易版は置かない。
 
 ### 1. 要求の追加
 
@@ -123,7 +123,7 @@ python3 scripts/reqctl.py human-review [--check]       # 人の判断が要る�
 1. 実装対象の要求IDを確定する（`generated/traceability.md` から選ぶ）。
 2. 設計を検討する。**設計内容はレジストリに書かない。**
 3. `assets/templates/pr_design_note_template_ja.md` を読み込み、PR本文に設計ノートを書く。
-4. 実装とテストを書き、テスト名を要求の `verification` に登録する。
+4. 実装とテストを書き、テスト名を要求の `verification` に登録する（CUEありは `spec/` に書き、`cue export` で再生成する）。
 5. `validate --check-tests` でテストの存在を確認する。
 6. PRのURLを `design_refs` に追加する（URLのみ。設計内容は書かない）。設計判断が要求の理由そのものを変えた場合は、あわせて `rationale` を更新する。
 

@@ -116,7 +116,7 @@ sdd-documentation（オーケストレーター）
   - `generate`: index.md・traceability.md・graph.md・human_review.md を生成
   - `impact` / `next-id` / `stats`: 影響範囲・採番・件数サマリ
   - `trace`: コード・テストの要求ID参照を突合
-  - `human-review`: 人の判断が要る箇所の一覧（`--check` で未確認・期限切れなら exit 1）
+  - `human-review`: 人の判断が要る箇所の一覧（`--check` で未確認・確認者なし・期限切れ・日付不正なら exit 1）
 - **assets/templates/requirements_registry_template_ja.yaml** - 要求レジストリ雛形
 - **assets/templates/glossary_template_ja.yaml** - 用語集・検査ポリシー雛形
 - **assets/templates/change_proposal_template_ja.md** - 変更提案レポート（承認ゲート用）
