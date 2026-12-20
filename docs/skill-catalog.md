@@ -205,7 +205,7 @@ docs/requirements/
 **検証コマンド:**
 
 ```bash
-python3 scripts/reqctl.py validate --strict --check-tests   # 矛盾・欠落の検出
+python3 scripts/reqctl.py validate --strict --check-tests   # 矛盾・欠落の検出（人が確認する検証を持つなら --strict なし）
 python3 scripts/reqctl.py impact REQ-0002                   # 変更前の影響範囲確認
 python3 scripts/reqctl.py generate                          # 生成物の更新
 ```

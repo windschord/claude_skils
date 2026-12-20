@@ -161,7 +161,7 @@ requirements:
 ## 手順6: 検証と生成
 
 ```bash
-python3 scripts/reqctl.py validate --strict
+python3 scripts/reqctl.py validate --strict   # 人が確認する検証を持つなら --strict なし
 python3 scripts/reqctl.py generate
 ```
 
@@ -181,7 +181,7 @@ python3 scripts/reqctl.py generate
 
 1. `docs/sdd/requirements/index.md` の冒頭に移行済みの注記を入れる（または削除する）
 2. CI に `reqctl.py validate` を追加する（簡易版は `assets/templates/ci_req_lint_template.yml`。品質ゲートを使うなら `references/quality_gates_ja.md` の導入手順に従い、簡易版は置かない）
-3. プロジェクトの CLAUDE.md に「要求は `docs/requirements/` で管理する」と明記する。CUEを使う場合は、移行先を `spec/requirements.cue` にし（YAMLで移行してから `cue import` でもよい）、「要求の正は `spec/`」と明記する
+3. プロジェクトの CLAUDE.md に「要求は `docs/requirements/` で管理する」と明記する。CUEを使う場合は、移行したYAMLを1ファイルにまとめて `cue import -p spec -o spec/requirements.cue <ファイル>` で取り込み、元の `<ドメイン>.yaml` を削除して `cue export` で `requirements.yaml` を生成し、「要求の正は `spec/`」と明記する
 
 旧ドキュメントと新レジストリを**併存させたまま両方更新してはならない**。二重管理は必ずずれる。
 

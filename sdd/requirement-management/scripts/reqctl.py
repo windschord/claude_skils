@@ -1098,7 +1098,7 @@ def run_human_review(reg: Registry, check: bool) -> int:
 # trace（要求ID参照の突合）
 # --------------------------------------------------------------------------
 
-TRACE_ID_RE = re.compile(r"\bREQ-\d{3,}\b")
+TRACE_ID_RE = re.compile(r"(?<![A-Za-z0-9])REQ[-_](\d{3,})(?!\d)")  # REQ-0001 と識別子用の REQ_0001
 TRACE_SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", "dist", "build", "generated"}
 
 
@@ -1114,7 +1114,8 @@ def scan_req_refs(paths: list[Path]) -> dict[str, set[str]]:
                 text = f.read_text(encoding="utf-8")
             except (UnicodeDecodeError, OSError):
                 continue
-            for rid in set(TRACE_ID_RE.findall(text)):
+            for num in set(TRACE_ID_RE.findall(text)):
+                rid = f"REQ-{num}"
                 refs.setdefault(rid, set()).add(str(f))
     return refs
 
