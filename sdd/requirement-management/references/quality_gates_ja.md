@@ -1,0 +1,73 @@
+# 要求充足の品質ゲート
+
+要求・ユーザーストーリーと実装のずれ（漏れ・乖離・過剰実装・後から追加した要求の反映漏れ）を、CIで機械的に止めるための5段階ゲートです。
+
+## 原則
+
+- 要求の**唯一の正**はリポジトリ直下の `spec/` のCUE。YAMLレジストリ・Gherkin・OpenAPI・テストの雛形は正から生成し、手で直さない。置き場は `repo_layout_ja.md`。CUEを使わないプロジェクトは、YAMLレジストリを正とする。
+- ゲートは**速い順**に並べ、前段が失敗したら後段を実行しない（ジョブの `needs` で連鎖）。
+- 全ゲートをブランチ保護の**必須ステータスチェック**にする。人の確認が要る項目は、ゲートではなく承認チェックで必須化する（後述）。
+
+## 5段階
+
+| 段 | 内容 | コマンド | 失敗が示すもの |
+|----|------|----------|----------------|
+| 1 | 仕様の検証 | `cue vet -c ./spec/...` → `cue export` → `reqctl.py validate`（CUEなしは `validate` のみ） | 要求の構造・参照・矛盾・検証手段の欠落 |
+| 2 | 再生成して差分ゼロ | 生成を実行し `git diff --exit-code` | 手編集・再生成漏れ・後追い要求の写しへの反映漏れ |
+| 3 | 要求IDのトレース検査 | `reqctl.py trace --src … --tests …` | 実装漏れ・テスト漏れ・要求外の実装（未知のID参照） |
+| 4 | 受入・契約テスト | 生成したGherkin／OpenAPIでテスト実行 | ユーザーが観測する結果と実装の乖離 |
+| 5 | 形式検証（Alloy／TLA+） | 状態遷移の定義が変わったPRでのみ実行 | 状態遷移の矛盾・到達不能 |
+
+段5は、状態遷移の定義ファイルが差分に含まれるときだけ**必須**にする（`paths` フィルタ）。それ以外のPRでは実行しない。
+
+## 段3の限界（人が補う）
+
+`trace` が検出できるのは、IDが書かれていない実装・テストと、存在しないIDへの参照までです。次は機械で確定できないため、`human-review` の一覧で人が確認します。
+
+- 要求そのものの欠落（要る要求が書かれていない）
+- 検証不能な要求（検証手段が形だけ）
+- ID参照のない過剰実装
+
+実装側には要求IDをコメントやテスト名で必ず残す（例: `REQ-0012`）。残さないと段3で「実装漏れ」になる。
+
+## 実起動の受入テスト
+
+合格条件は、ユーザーの観測できる結果（画面の表示・生成されるファイル・届く通知）で書く。内部状態や戻り値は合格条件にしない。
+
+- `verification` に `kind: acceptance` を置き、`observable` に観測結果を書く。
+- 実アプリを起動して確認する。モックだけで通ったものを acceptance にしない。
+
+## 実機・手動検証の管理
+
+自動化できない検証は `kind: manual` または `kind: acceptance` に、次を持たせる。
+
+| フィールド | 内容 |
+|-----------|------|
+| `method` | `device`（実機）／`manual`（手動） |
+| `last_verified` | 最終確認日 `YYYY-MM-DD` |
+| `verified_by` | 確認者 |
+
+- **確認して承認するのは人**。AIが自分の判断で `last_verified` / `verified_by` を書いてはならない。`verified_by` にAI・botの名前があると `E-VERIFIER-AI` で落ちる。
+- `reqctl.py human-review` が、未確認と期限切れ（`policy.manual_stale_days`、既定180日）を一覧にする。`generate` は同じ一覧を `generated/human_review.md` に出す（日付依存の期限切れは含めない）。
+- リリース前は `human-review --check` を実行する。未確認・期限切れがあれば exit 1。
+- **人の承認を必須チェックにする**: PRテンプレートの承認欄、またはCODEOWNERSによる承認で、上の一覧を確認した人が合意したことを残す。確認日・確認者は、確認した人が `last_verified` / `verified_by` に書く。
+
+## 実機確認の承認フロー（Slack → PRコメント）
+
+承認はユーザー（人）が、SlackでClaudeにOKを出すことで行う。
+
+1. Claudeが `human-review` の一覧と確認手順を提示する。
+2. ユーザーが実機で確認し、Slackで「OK」を出す。**OKがなければ次に進まない。** 対象の要求IDが曖昧なときは、Claudeが聞き返す。
+3. ClaudeがPRに、`assets/templates/approval_comment_template_ja.md` の形式でコメントを書く。記録するのは、承認者・承認日時・対象要求ID・検証の種別と参照・SlackのメッセージへのリンクとOKの内容。
+4. `last_verified`（承認日）と `verified_by`（承認者の名前）を、承認コメントの内容どおりにレジストリへ書く。承認者はAIではなく、OKを出した人にする。
+5. PRにコメントとレジストリの更新がそろったことを、PRテンプレートの確認チェックで人が確かめる。
+
+Slackのリンクが取れないときは、リンクの欄に「取得不可」と理由を書き、OKの原文を残す。
+
+## 導入手順
+
+0. `repo_layout_ja.md` の構成にそろえ、CUEを使うなら `assets/templates/spec_schema_template.cue` を `spec/schema.cue` に置く。
+1. `assets/templates/ci_quality_gates_template.yml` を `.github/workflows/quality-gates.yml` に置き、段4・段5のコマンドをプロジェクトのものに差し替える。
+2. `assets/templates/pull_request_template_ja.md` を `.github/PULL_REQUEST_TEMPLATE.md` に置く。
+3. `assets/templates/issue_*_ja.yml` を `.github/ISSUE_TEMPLATE/` に置く。
+4. CI基盤はGitHub Actionsのみを対象とする。ブランチ保護で各ジョブを必須チェックにし、`CODEOWNERS` に承認者（人）を置く（手順は `branch_release_ja.md`）。

@@ -1,0 +1,30 @@
+# リリース用ワークフロー（人が workflow_dispatch で起動。バージョンは自動決定）
+# 配置: .github/workflows/release.yml
+name: release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - run: pip install pyyaml
+      # 人の確認が済んでいること（未確認・期限切れがあれば失敗）
+      - run: python3 scripts/reqctl.py human-review --check
+      - name: バージョン決定・タグ付け・リリース作成
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(python3 scripts/reqctl.py next-version)
+          git tag "$version"
+          git push origin "$version"
+          gh release create "$version" --generate-notes

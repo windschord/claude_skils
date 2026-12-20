@@ -1,8 +1,8 @@
 ---
 name: requirement-management
-description: 要求・ユーザーストーリー・理由・用語・要求間の関係をYAMLレジストリで管理し、追加・変更・廃止のたびに要求間の整合性と矛盾を機械的に検証する。要求の追加/変更/削除、矛盾チェック、トレーサビリティ確認、ユーザーストーリーと受入条件の管理が必要な場合に使用する。設計は実装時にPR本文・GitHubコメントに書くだけで永続化しない運用を前提とする。requirements-defining / software-designing / sdd-document-management の移行先。Do NOT use for 設計書の作成・永続化（設計はPRに書く）。
+description: 要求・ユーザーストーリー・理由・用語・要求間の関係をYAMLレジストリで管理し、追加・変更・廃止のたびに要求間の整合性と矛盾を機械的に検証する。要求の追加/変更/削除、矛盾チェック、トレーサビリティ確認、ユーザーストーリーと受入条件の管理、要求と実装のずれを検出する品質ゲート（CI）・PR/Issueテンプレート・ブランチ戦略・リリースバージョン管理の導入が必要な場合に使用する。設計は実装時にPR本文・GitHubコメントに書くだけで永続化しない運用を前提とする。requirements-defining / software-designing / sdd-document-management の移行先。Do NOT use for 設計書の作成・永続化（設計はPRに書く）。
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
 ---
 
 # 要求管理スキル
@@ -49,6 +49,9 @@ docs/requirements/
 実行パスは導入方法によって変わります。初期化時にプロジェクトへコピーした場合は `scripts/reqctl.py`、スキルから直接実行する場合は `<スキルのパス>/sdd/requirement-management/scripts/reqctl.py` を指定します。以下はコピーした場合の例です（CI設定例も同じ前提）。
 
 ```bash
+python3 scripts/reqctl.py trace --src src --tests tests  # コード・テストの要求ID参照を突合
+python3 scripts/reqctl.py next-version                  # レジストリの差分から次のSemVerを自動決定
+python3 scripts/reqctl.py human-review [--check]       # 人の判断が要る箇所の一覧（--checkで未確認・期限切れをexit 1）
 python3 scripts/reqctl.py validate                     # 検査（エラーがあれば exit 1）
 python3 scripts/reqctl.py validate --strict            # 警告もエラー扱い（exit 2）
 python3 scripts/reqctl.py validate --check-tests       # 検証手段のテストファイル存在も確認
@@ -72,7 +75,7 @@ python3 scripts/reqctl.py stats                        # 件数サマリ
 3. `assets/templates/requirements_registry_template_ja.yaml` を読み込み、`<ドメイン>.yaml` としてコピーする。
 4. `scripts/reqctl.py` をプロジェクトの `scripts/` にコピーするか、スキルのパスを直接実行する。
 5. `validate` → `generate` を実行して初期状態を確定する。
-6. `assets/templates/ci_req_lint_template.yml` を読み込み、CI設定を導入する。
+6. 品質ゲートを導入する（`references/quality_gates_ja.md` の「導入手順」）。CI・PR・Issueテンプレートを配置し、ブランチ保護で必須化する。ブランチとバージョンの方針は `references/branch_release_ja.md`、フォルダ構成は `references/repo_layout_ja.md`（要求の正はルート直下の `spec/` のCUE）。`ci_req_lint_template.yml` は段1・段2だけの簡易版。
 
 ### 1. 要求の追加
 
@@ -124,7 +127,17 @@ python3 scripts/reqctl.py stats                        # 件数サマリ
 
 詳細は `references/design_in_pr_ja.md` を参照。
 
-### 5. 定期点検
+### 5. 要求充足の検査（実装後・PRごと）
+
+要求と実装のずれを、次の順で機械的に止める。詳細と限界は `references/quality_gates_ja.md`。
+
+1. 5段階ゲート（仕様検証 → 再生成の差分ゼロ → 要求IDトレース → 受入・契約テスト → 形式検証）を、速い順にCIで実行する。前段が失敗したら後段は走らせない。
+2. 実装・テストに要求IDを必ず残す（残さないと `trace` が実装漏れとして落とす）。
+3. 合格条件は、ユーザーが観測できる結果で書く（`kind: acceptance` ＋ `observable`）。
+4. 実機・手動検証には `last_verified` / `verified_by` を持たせる。確認して承認するのは人。人のOK（Slack）を受けたあとに限り、Claudeが承認記録をPRコメントに残し、承認者の名前で書き込む（手順は `quality_gates_ja.md`）。
+5. `human-review` の一覧（未確認・期限切れ・要求欠落の疑い）を人が確認し、承認する。実機確認の承認はユーザー本人がSlackでOKを出し、Claudeがそれを承認コメントとしてPRに記録する。**要求の欠落と検証不能は機械で確定できない**ため、一覧にして人が判断する。
+
+### 6. 定期点検
 
 リリース前や週次で `validate --strict` を実行し、警告（曖昧表現・用語ゆれ・重複疑い・理由の陳腐化）を棚卸しします。
 
@@ -138,6 +151,8 @@ python3 scripts/reqctl.py stats                        # 件数サマリ
 | 矛盾 | E-CONFLICT-NUM / E-CONFLICT-FACT | 数値制約・事実主張の充足不能 |
 | 循環 | E-CYCLE | 依存関係の循環 |
 | カバレッジ | E-NOVERIFY / E-ORPHAN-US / W-ORPHAN-REQ | 検証手段とストーリー被覆 |
+| 実機・受入 | E-VERIFIER-AI / W-UNCONFIRMED / W-MANUAL-STALE / W-VERIFIER / W-ACCEPT-OBSERVABLE | 確認者がAI・未確認・期限切れ・確認者なし・観測条件なし |
+| トレース（`trace`） | E-TRACE-NOIMPL / E-TRACE-NOTEST / E-TRACE-UNKNOWN / E-TRACE-RETIRED | 実装漏れ・テスト漏れ・要求外の参照・廃止済みの参照 |
 | 品質 | W-AMBIGUOUS / W-EARS / W-TERM-ALIAS / W-DUP | 曖昧表現・記法・用語ゆれ・重複疑い |
 
 全コードと対処法は `references/consistency_rules_ja.md` を参照。
@@ -147,6 +162,8 @@ python3 scripts/reqctl.py stats                        # 件数サマリ
 - 要求の変更・廃止・置換
 - 既存要求との衝突を `conflicts_with` で許容する判断
 - 要求の優先度（`priority`）の変更
+- 品質ゲートの必須化・緩和、ブランチ保護の変更、リリースバージョンの確定
+- `human-review` の一覧への最終承認（未確認の検証を許容してリリースする判断を含む）
 - レジストリの分割・移動などの構成変更
 
 追加のみ・警告解消のみの場合は、差分提示で足ります。
@@ -161,12 +178,22 @@ python3 scripts/reqctl.py stats                        # 件数サマリ
 - `assets/templates/glossary_template_ja.yaml`: 用語集・ポリシー雛形
 - `assets/templates/change_proposal_template_ja.md`: 変更提案レポート
 - `assets/templates/pr_design_note_template_ja.md`: PR設計ノート
-- `assets/templates/ci_req_lint_template.yml`: CI設定例
+- `assets/templates/ci_req_lint_template.yml`: CI設定例（段1・段2のみの簡易版）
+- `assets/templates/ci_quality_gates_template.yml`: 5段階の品質ゲート
+- `assets/templates/release_template.yml`: バージョン自動決定のリリース
+- `assets/templates/approval_comment_template_ja.md`: 実機・手動検証の承認記録（PRコメント）
+- `assets/templates/spec_schema_template.cue`: `spec/` のCUEスキーマ
+- `assets/templates/pull_request_template_ja.md`: PRテンプレート（要求ID・受入結果・確認チェック）
+- `assets/templates/issue_requirement_ja.yml`: 要求・ストーリーのIssueテンプレート
+- `assets/templates/issue_manual_verification_ja.yml`: 実機・手動検証のIssueテンプレート
 
 ### リファレンス
 - `references/data_model_ja.md`: YAMLスキーマ全仕様
 - `references/consistency_rules_ja.md`: 検査コード一覧と対処法
 - `references/change_workflow_ja.md`: 追加・変更・廃止の判断基準
 - `references/design_in_pr_ja.md`: 設計をPRに閉じる運用
+- `references/quality_gates_ja.md`: 5段階ゲート・実起動受入・手動検証の管理・導入手順
+- `references/branch_release_ja.md`: ブランチ戦略（詳細）・保護設定・自動バージョニング・リリース手順
+- `references/repo_layout_ja.md`: リポジトリのフォルダ構成規約（`spec/`・`src/`・`tests/`・`docs/`）
 - `references/management_options_ja.md`: 管理方式の比較検討と採用理由
 - `references/migration_from_sdd_ja.md`: 既存 docs/sdd/ からの移行手順

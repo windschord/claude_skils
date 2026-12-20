@@ -1,0 +1,65 @@
+# 要求充足の品質ゲート（5段階・速い順・前段失敗で後段を止める）
+# 配置: .github/workflows/quality-gates.yml
+# 使い方: 段4・段5の run を、プロジェクトのコマンドに差し替える。
+#         ブランチ保護で stage1〜stage4（と、必要なら stage5）を必須チェックにする。
+name: quality-gates
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  stage1-spec:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - run: pip install pyyaml
+      # CUEを使うプロジェクト（spec/ が正）。使わないなら次の2ステップを消す
+      - uses: cue-lang/setup-cue@v1.0.1
+      - run: cue vet -c ./spec/... && cue export ./spec --out yaml > docs/requirements/app.yaml
+      - run: python3 scripts/reqctl.py validate --check-tests
+
+  stage2-regenerate:
+    needs: stage1-spec
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - run: pip install pyyaml
+      - uses: cue-lang/setup-cue@v1.0.1
+      # spec/ からの再生成（CUEなしなら消す）。Gherkin/OpenAPI等の生成コマンドもここに足す
+      - run: cue export ./spec --out yaml > docs/requirements/app.yaml
+      - run: python3 scripts/reqctl.py generate
+      - name: 生成物に差分がないこと
+        run: git diff --exit-code -- docs/requirements tests/acceptance/features tests/contract
+
+  stage3-trace:
+    needs: stage2-regenerate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - run: pip install pyyaml
+      - run: python3 scripts/reqctl.py trace --src src --tests tests
+
+  stage4-acceptance:
+    needs: stage3-trace
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # 生成したGherkin／OpenAPIでの受入・契約テスト。実アプリを起動して実行する
+      - run: echo "TODO: 受入・契約テストのコマンドに差し替える" && exit 1
+
+  stage5-formal:
+    needs: stage4-acceptance
+    # 状態遷移の定義が変わったPRだけで実行する（paths-filter等で判定）
+    if: ${{ vars.STATE_MODEL_CHANGED == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: echo "TODO: Alloy / TLA+ の検証コマンドに差し替える" && exit 1

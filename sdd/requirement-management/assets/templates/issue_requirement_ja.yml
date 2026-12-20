@@ -1,0 +1,26 @@
+# 配置: .github/ISSUE_TEMPLATE/requirement.yml
+name: 要求・ユーザーストーリーの追加／変更
+description: 新しい要求、または既存要求の変更・廃止の提案
+labels: ["requirement"]
+body:
+  - type: textarea
+    id: story
+    attributes:
+      label: ユーザーストーリー
+      description: 「〇〇として、△△したい。□□のため」
+    validations: { required: true }
+  - type: textarea
+    id: why
+    attributes:
+      label: 理由（なぜ必要か）
+    validations: { required: true }
+  - type: textarea
+    id: observable
+    attributes:
+      label: 合格条件（ユーザーが観測できる結果）
+    validations: { required: true }
+  - type: input
+    id: target
+    attributes:
+      label: 変更・廃止の場合の対象要求ID
+      placeholder: REQ-0001

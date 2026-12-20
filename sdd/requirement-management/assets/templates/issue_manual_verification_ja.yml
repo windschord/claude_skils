@@ -1,0 +1,25 @@
+# 配置: .github/ISSUE_TEMPLATE/manual-verification.yml
+name: 実機・手動検証の依頼
+description: 自動化できない検証の実施依頼（未確認・期限切れの解消）
+labels: ["verification"]
+body:
+  - type: input
+    id: req
+    attributes:
+      label: 対象の要求ID
+      placeholder: REQ-0001
+    validations: { required: true }
+  - type: dropdown
+    id: method
+    attributes:
+      label: 種別
+      options: [実機, 手動]
+    validations: { required: true }
+  - type: textarea
+    id: procedure
+    attributes:
+      label: 手順と合格条件（観測できる結果）
+    validations: { required: true }
+  - type: markdown
+    attributes:
+      value: 完了時は、レジストリの `last_verified`（最終確認日）と `verified_by`（確認者）を更新するPRを出してください。

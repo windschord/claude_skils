@@ -203,10 +203,20 @@ docs/sdd/
       ↓
 6. ドキュメント逆順レビュー
       ↓ ★ ユーザーに結果を提示・承認待ち ★（ここで応答を返す）
-7. task-executing → 実装コード
+7. task-executing → 実装コード（実装・テストに要求IDを残す）
       ↓ ★ ユーザーに結果を提示 ★（ここで応答を返す）
-8. 実装逆順レビュー → 完了
+8. 充足検証フェーズ → 品質ゲート（CI）と human-review の確認
+      ↓ ★ 人の判断が要る箇所の一覧をユーザーに提示・承認待ち ★（ここで応答を返す）
+9. 実装逆順レビュー → 完了
 ```
+
+### 充足検証フェーズ（ステップ8）
+
+要求・ストーリーと実装のずれを機械的に止める工程。詳細は `requirement-management/references/quality_gates_ja.md`。
+
+1. 初回のみ: 品質ゲートのCI・PR/Issueテンプレート・リリース用ワークフローを対象リポジトリに配置し、ブランチ保護で必須化する（ブランチとバージョンの方針は `requirement-management/references/branch_release_ja.md`。配置はユーザー承認後）。
+2. 5段階ゲートを速い順に実行し、すべて通す。失敗したら、その段の原因を直してから再実行する。
+3. `reqctl.py human-review` の一覧（未確認の実機・手動検証、期限切れ、要求欠落の疑い）をユーザーに提示し、承認を得る。**承認なしに完了としない。実機・手動の確認と承認は人（ユーザー）がSlackでOKを出し、ClaudeがPRに承認記録を残す。OKなしに確認日・確認者を書かない。**
 
 **各ステップの所要時間目安**: 1ステップあたり3-10分。10分を超える場合は作業が肥大化している可能性があるため、スコープを見直すこと。
 
@@ -320,6 +330,9 @@ docs/sdd/tasks/のタスクとTodoWriteの同期ルール。詳細は [reference
 - 検証チェックリスト: `references/checklist_ja.md`
 - 並列処理ガイド: `references/agent_teams_guide_ja.md`
 - タスク同期ガイド: `references/task_sync_guide_ja.md`
+
+- 品質ゲート: `requirement-management/references/quality_gates_ja.md`
+- ブランチ・リリース: `requirement-management/references/branch_release_ja.md`
 
 ### サブスキル
 - 要求管理: `requirement-management/SKILL.md`

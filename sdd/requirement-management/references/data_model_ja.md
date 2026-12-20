@@ -67,8 +67,19 @@
 
 | フィールド | 必須 | 説明 |
 |-----------|------|------|
-| `kind` | 必須 | `test` / `manual` / `metric` / `review` |
+| `kind` | 必須 | `test` / `manual` / `metric` / `review` / `acceptance`（実起動の受入） |
 | `ref` | 必須 | `test` の場合は `tests/test_auth.py::test_login` 形式。それ以外は手順名や監視クエリ |
+
+`acceptance` と `manual` には次の任意フィールドを持たせる（未記入は警告）。
+
+| フィールド | 説明 |
+|-----------|------|
+| `observable` | acceptance の合格条件。ユーザーが観測できる結果 |
+| `method` | `device`（実機）／`manual`（手動） |
+| `last_verified` | 最終確認日 `YYYY-MM-DD` |
+| `verified_by` | 確認者 |
+
+`policy.manual_stale_days`（既定180）を超えた確認は期限切れとして警告する。
 
 `kind: test` の `ref` は `validate --check-tests` で `::` より前のパスの実在を確認する。
 
@@ -100,6 +111,7 @@
 | `ambiguous_words` | 「適切に」「適宜」ほか | 要求文に含めてはならない曖昧語のリスト |
 | `multi_value_keys` | `[]` | 複数値を取ってよい `asserts` のキー。ここに入れた key は値の食い違いを矛盾としない |
 | `stale_days` | `365` | `decided_at` からこの日数を超えると鮮度警告 |
+| `manual_stale_days` | `180` | 手動・受入検証の `last_verified` からこの日数を超えると期限切れ警告 |
 
 ## 矛盾検出のための構造化フィールド
 
