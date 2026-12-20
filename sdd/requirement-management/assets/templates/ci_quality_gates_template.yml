@@ -55,7 +55,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # 生成したGherkin／OpenAPIでの受入・契約テスト。実アプリを起動して実行する
-      - run: echo "TODO: 受入・契約テストのコマンドに差し替える" && exit 1
+      - run: |
+          echo "TODO 受入・契約テストのコマンドに差し替える"
+          exit 1
 
   # 段5: 状態遷移・業務ルールを定義したCUE（spec/model/）が変わったPRでだけ実行する。
   #      夜間（schedule）は、変更の有無にかかわらず全体を検証する。
@@ -79,4 +81,6 @@ jobs:
           fi
       - if: steps.run.outputs.run == 'true'
         # Alloy / TLA+ の検証コマンドに差し替える（全体検証）。差し替えるまで失敗する雛形
-        run: echo "TODO: Alloy / TLA+ の検証コマンドに差し替える" && exit 1
+        run: |
+          echo "TODO Alloy / TLA+ の検証コマンドに差し替える"
+          exit 1
