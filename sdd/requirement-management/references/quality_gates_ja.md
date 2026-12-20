@@ -12,8 +12,8 @@
 
 | 段 | 内容 | コマンド | 失敗が示すもの |
 |----|------|----------|----------------|
-| 1 | 仕様の検証 | `cue vet -c ./spec/...`（CUEなしは `reqctl.py validate --check-tests`） | 要求の構造・参照・矛盾・検証手段の欠落 |
-| 2 | 再生成して差分ゼロ | `cue export` → `reqctl.py validate --check-tests` → `generate` → `git diff --exit-code` | 手編集・再生成漏れ・後追い要求の写しへの反映漏れ |
+| 1 | 仕様の検証 | `cue vet -c ./spec/...`（CUEなしは `reqctl.py validate --check-tests`） | 要求の構造（CUEなしは参照・矛盾・検証手段の欠落も） |
+| 2 | 再生成して差分ゼロ | `cue export` → `reqctl.py validate --check-tests` → `generate` → `git diff --exit-code` | 参照・矛盾・検証手段の欠落、手編集・再生成漏れ・後追い要求の写しへの反映漏れ |
 | 3 | 要求IDのトレース検査 | `reqctl.py trace --src … --tests …` | 実装漏れ・テスト漏れ・要求外の実装（未知のID参照） |
 | 4 | 受入・契約テスト | 生成したGherkin／OpenAPIでテスト実行 | ユーザーが観測する結果と実装の乖離 |
 | 5 | 形式検証（Alloy／TLA+） | 状態遷移・業務ルールのCUEが変わったPR、および夜間の定期実行 | 状態遷移の矛盾・到達不能 |
@@ -44,12 +44,12 @@
 
 合格条件は、ユーザーの観測できる結果（画面の表示・生成されるファイル・届く通知）で書く。内部状態や戻り値は合格条件にしない。
 
-- `verification` に `kind: acceptance` を置き、`observable` に観測結果を書く。
+- `verification` に `kind: acceptance` を置き、`observable` に観測結果を書く。段4でCIが自動実行する受入テストは、`method` を書かない（人の確認は要らない）。
 - 実アプリを起動して確認する。モックだけで通ったものを acceptance にしない。
 
 ## 実機・手動検証の管理
 
-自動化できない検証は `kind: manual` または `kind: acceptance` に、次を持たせる。
+人が確認する検証は、`kind: manual`、または `method` を書いた `kind: acceptance`（実機でしか確かめられない受入）にし、次を持たせる。
 
 | フィールド | 内容 |
 |-----------|------|

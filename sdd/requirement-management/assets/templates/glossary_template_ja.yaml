@@ -37,3 +37,9 @@ policy:
 
   # rationale.decided_at からこの日数を超えた有効要求に鮮度警告を出す
   stale_days: 365
+
+  # 手動・受入検証の last_verified からこの日数を超えたら期限切れ警告
+  manual_stale_days: 180
+
+  # verified_by がAI・botに見えるが人である名前（誤判定の回避用）
+  human_verifiers: []

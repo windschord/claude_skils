@@ -52,8 +52,6 @@ docs/requirements/
 実行パスは導入方法によって変わります。初期化時にプロジェクトへコピーした場合は `scripts/reqctl.py`、スキルから直接実行する場合は `<スキルのパス>/sdd/requirement-management/scripts/reqctl.py` を指定します。以下はコピーした場合の例です（CI設定例も同じ前提）。
 
 ```bash
-python3 scripts/reqctl.py trace --src src --tests tests  # コード・テストの要求ID参照を突合
-python3 scripts/reqctl.py human-review [--check]       # 人の判断が要る箇所の一覧（--checkで未確認・期限切れをexit 1）
 python3 scripts/reqctl.py validate                     # 検査（エラーがあれば exit 1）
 python3 scripts/reqctl.py validate --strict            # 警告もエラー扱い（exit 2）
 python3 scripts/reqctl.py validate --check-tests       # 検証手段のテストファイル存在も確認
@@ -62,6 +60,8 @@ python3 scripts/reqctl.py generate                     # generated/ を再生成
 python3 scripts/reqctl.py impact REQ-0002              # 変更前の影響範囲確認
 python3 scripts/reqctl.py next-id req                  # 次の採番
 python3 scripts/reqctl.py stats                        # 件数サマリ
+python3 scripts/reqctl.py trace --src src --tests tests  # コード・テストの要求ID参照を突合
+python3 scripts/reqctl.py human-review [--check]       # 人の判断が要る箇所の一覧（--checkで未確認・期限切れをexit 1）
 ```
 
 `--dir` でレジストリの場所を変更できます（既定 `docs/requirements`）。
@@ -74,7 +74,7 @@ python3 scripts/reqctl.py stats                        # 件数サマリ
 
 1. `docs/requirements/` を作成する。CUEを使うなら、あわせて `spec/` を作り、`assets/templates/spec_schema_template.cue` を `spec/schema.cue` に置く（要求は `spec/requirements.cue`、出力は `docs/requirements/requirements.yaml`）。
 2. `assets/templates/glossary_template_ja.yaml` を読み込み、`glossary.yaml` としてコピーして用語を埋める。
-3. `assets/templates/requirements_registry_template_ja.yaml` を読み込み、`<ドメイン>.yaml` としてコピーする。
+3. CUEなしのとき: `assets/templates/requirements_registry_template_ja.yaml` を読み込み、`<ドメイン>.yaml` としてコピーする。CUEありのとき: `spec/requirements.cue` に要求を書き、`cue export ./spec --out yaml > docs/requirements/requirements.yaml` で生成する（雛形の項目名は同じ）。
 4. `scripts/reqctl.py` をプロジェクトの `scripts/` にコピーするか、スキルのパスを直接実行する。
 5. `validate` → `generate` を実行して初期状態を確定する。
 6. 品質ゲートを導入する（`references/quality_gates_ja.md` の「導入手順」）。CI・PR・Issueテンプレートを配置し、ブランチ保護で必須化する。ブランチとバージョンの方針は `references/branch_release_ja.md`、フォルダ構成は `references/repo_layout_ja.md`（要求の正はルート直下の `spec/` のCUE）。`ci_req_lint_template.yml` は `--strict` で警告もエラーにする簡易版（段1・段2相当）。手動・受入検証を使うと未確認の警告で落ちるため、品質ゲート版を入れたら簡易版は置かない。

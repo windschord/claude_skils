@@ -30,4 +30,4 @@
 ## 規則
 
 - 要求の編集は `spec/` のみ。`docs/requirements/*.yaml`（`glossary.yaml` を除く）と `generated/`、`tests/acceptance/features/`、`tests/contract/` の生成物は手で直さない。生成し直して差分ゼロであることをCIが確認する。
-- CUEを使わないプロジェクトは `spec/` を作らず、`docs/requirements/<ドメイン>.yaml` を正として手編集する（段1が `reqctl.py validate` だけになる）。
+- CUEを使わないプロジェクトは `spec/` を作らず、`docs/requirements/<ドメイン>.yaml` を正として手編集する（段1が `reqctl.py validate --check-tests` になる）。

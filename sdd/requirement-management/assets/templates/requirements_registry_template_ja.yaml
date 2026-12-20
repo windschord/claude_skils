@@ -36,8 +36,12 @@ requirements:
       decided_at: YYYY-MM-DD
       # alternatives_rejected: [却下した代替案1, 却下した代替案2]
     verification:
-      - kind: test           # test / manual / metric / review
+      - kind: test           # test / manual / metric / review / acceptance
         ref: tests/test_xxx.py::test_yyy
+      # 実起動の受入（CIで自動実行）。method を書くと人の確認が要る検証になる
+      # - {kind: acceptance, ref: tests/acceptance/login.feature, observable: ダッシュボードが表示される}
+      # 実機・手動（確認後に人のOKを受けて記入する）
+      # - {kind: manual, ref: 実機ログイン, method: device, last_verified: YYYY-MM-DD, verified_by: 確認者の名前}
     # depends_on: [REQ-0000]
     # terms: [用語集の正規語]
     # tags: [ドメイン名]

@@ -43,9 +43,18 @@ REQ_PRIORITY = {"must", "should", "could", "wont"}
 STORY_STATUS = {"draft", "active", "done", "dropped"}
 VERIFY_KINDS = {"test", "manual", "review", "metric", "acceptance"}
 VERIFY_METHODS = {"device", "manual"}
-MANUAL_KINDS = {"manual", "acceptance"}  # 人または実起動で確認する検証手段
+MANUAL_KINDS = {"manual", "acceptance"}  # 手動・実起動の検証手段
+
+
+def needs_human(v: dict) -> bool:
+    """人の確認（最終確認日・確認者）が要る検証手段か.
+
+    manual は常に人の確認が要る。acceptance は method（device / manual）を書いたときだけ人の確認が要り、
+    書いていなければCIで自動実行する受入テストとして扱う。
+    """
+    return v.get("kind") == "manual" or (v.get("kind") == "acceptance" and bool(v.get("method")))
 DEFAULT_MANUAL_STALE_DAYS = 180
-AI_VERIFIER_RE = re.compile(r"claude|copilot|gpt|gemini|\[bot\]|(^|[-_ ])bot($|[-_ ])", re.IGNORECASE)
+AI_VERIFIER_RE = re.compile(r"claude|copilot|gpt|gemini|\[bot\]|dependabot|(^|[-_ ])bot($|[-_ ])", re.IGNORECASE)
 OPS = {"<", "<=", ">", ">=", "==", "!="}
 
 LIVE_STATUS = {"draft", "active"}  # 生きている要求
@@ -271,7 +280,7 @@ def normalize_policy(reg: "Registry") -> None:
                 f"{key} は整数である必要があります（実際: {type(value).__name__}）"))
             policy.pop(key)
 
-    for field in ("multi_value_keys", "ambiguous_words"):
+    for field in ("multi_value_keys", "ambiguous_words", "human_verifiers"):
         value = policy.get(field)
         if value is None:
             continue
@@ -801,10 +810,13 @@ def check_verification_meta(reg: Registry) -> list[dict]:
                 out.append(finding(LEVEL_WARN, "W-ACCEPT-OBSERVABLE", rid,
                                    f"acceptance({ref}) に observable（ユーザーが観測できる合格条件）がありません"))
             method = v.get("method")
+            if method is not None and method not in VERIFY_METHODS:
+                out.append(finding(LEVEL_ERROR, "E-SCHEMA", rid, f"method が不正です: {method!r}（許容: {sorted(VERIFY_METHODS)}）"))
+                continue
+            if not needs_human(v):
+                continue
             if method is None:
                 out.append(finding(LEVEL_WARN, "W-METHOD", rid, f"{kind}({ref}) に method（device / manual）がありません"))
-            elif method not in VERIFY_METHODS:
-                out.append(finding(LEVEL_ERROR, "E-SCHEMA", rid, f"method が不正です: {method!r}（許容: {sorted(VERIFY_METHODS)}）"))
             who = v.get("verified_by")
             if who and str(who) not in human_ok and AI_VERIFIER_RE.search(str(who)):
                 out.append(finding(LEVEL_ERROR, "E-VERIFIER-AI", rid,
@@ -820,6 +832,9 @@ def check_verification_meta(reg: Registry) -> list[dict]:
             except ValueError:
                 out.append(finding(LEVEL_ERROR, "E-SCHEMA", rid,
                                    f"last_verified の日付書式が不正です: {last}（YYYY-MM-DD）"))
+                continue
+            if age < 0:
+                out.append(finding(LEVEL_ERROR, "E-SCHEMA", rid, f"last_verified が未来の日付です: {last}"))
                 continue
             if not who:
                 out.append(finding(LEVEL_WARN, "W-VERIFIER", rid, f"{kind}({ref}) に verified_by（確認者）がありません"))
@@ -1028,7 +1043,7 @@ def collect_human_items(reg: Registry, today: datetime.date | None = None) -> li
             kind, ref = v.get("kind"), v.get("ref")
             if kind in {"review", "metric"}:
                 items.append(("検証手段の確認", rid, f"{kind}({ref}) 形だけでなく、要求を確かめる手段になっているか"))
-            if kind not in MANUAL_KINDS:
+            if not needs_human(v):
                 continue
             how = f"{kind}({ref}, {v.get('method') or '種別未記入'})"
             last = v.get("last_verified")
@@ -1241,6 +1256,14 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     root = Path(args.dir)
     reg = load_registry(root)
+
+    if args.command in {"trace", "human-review"} and (reg.load_errors or reg.type_errors):
+        # 読めないレジストリを「問題なし」として通さない（人の確認ゲートが素通りするため）
+        for src, msg in reg.load_errors:
+            sys.stderr.write(f"レジストリを読み込めません: {src}: {msg}\n")
+        for f in reg.type_errors:
+            sys.stderr.write(f"レジストリの型が不正です: {f['target']}: {f['message']}\n")
+        return 1
 
     if args.command == "validate":
         findings = run_validate(reg, args.check_tests, Path(args.repo_root))

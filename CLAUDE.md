@@ -32,7 +32,7 @@ docs/                              # ユーザー向けドキュメント（人�
 
 ```text
 sdd-documentation（オーケストレーター）
-    ├── requirement-management   → docs/requirements/*.yaml（要求・ストーリー・理由・用語・関係）
+    ├── requirement-management   → spec/（CUEが正）→ docs/requirements/*.yaml（要求・ストーリー・理由・用語・関係。CUEなしはYAMLが正）
     │                               ＋ generated/（自動生成の一覧・追跡表・関係グラフ・人の判断が要る箇所の一覧）
     ├── task-planning            → GitHub Issue（デフォルト）/ docs/sdd/tasks/（オプション）
     ├── task-executing           → 実装コード（逆順レビュー付き）
