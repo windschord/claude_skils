@@ -1,4 +1,4 @@
-# 要求充足の品質ゲート（5段階・速い順・前段失敗で後段を止める）
+# 要求充足の品質ゲート（段1だけ先に実行し、通ったら段2〜5を並列で実行する）
 # 配置: .github/workflows/quality-gates.yml
 # 使い方: 段4・段5の run を、プロジェクトのコマンドに差し替える。
 #         ブランチ保護で stage1〜stage5 のすべてを必須チェックにする。
@@ -19,14 +19,12 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.11" }
-      - run: pip install pyyaml
-      # CUEを使うプロジェクト（spec/ が正）。使わないなら次の2ステップを消す
+      # CUEを使うプロジェクト（spec/ が正）。CUEなしなら、次の2行を reqctl.py validate --check-tests に差し替える
       - uses: cue-lang/setup-cue@v1.0.1
-      - run: cue vet -c ./spec/... && cue export ./spec --out yaml > docs/requirements/requirements.yaml
-      - run: python3 scripts/reqctl.py validate --check-tests
+      - run: cue vet -c ./spec/...
 
   stage2-regenerate:
-    needs: stage1-spec
+    needs: stage1-spec # 段2〜5は互いに独立（並列）
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -34,8 +32,9 @@ jobs:
         with: { python-version: "3.11" }
       - run: pip install pyyaml
       - uses: cue-lang/setup-cue@v1.0.1
-      # spec/ からの再生成（CUEなしなら消す）。Gherkin/OpenAPI等の生成コマンドもここに足す
+      # spec/ からの再生成（CUEなしならこの行を消す）。Gherkin/OpenAPI等の生成コマンドもここに足す
       - run: cue export ./spec --out yaml > docs/requirements/requirements.yaml
+      - run: python3 scripts/reqctl.py validate --check-tests
       - run: python3 scripts/reqctl.py generate
       - name: 生成物に差分がないこと（未コミットの新規ファイルも検出する）
         run: |
@@ -45,21 +44,25 @@ jobs:
           git diff --exit-code -- docs/requirements tests/acceptance/features tests/contract
 
   stage3-trace:
-    needs: stage2-regenerate
+    needs: stage1-spec
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.11" }
       - run: pip install pyyaml
+      - uses: cue-lang/setup-cue@v1.0.1
+      # 段2とは独立に、必要な生成物をこのジョブ内で作る（CUEなしならこの2行を消す）
+      - run: cue export ./spec --out yaml > docs/requirements/requirements.yaml
       - run: python3 scripts/reqctl.py trace --src src --tests tests
 
   stage4-acceptance:
-    needs: stage3-trace
+    needs: stage1-spec
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      # 生成したGherkin／OpenAPIでの受入・契約テスト。実アプリを起動して実行する
+      # 生成したGherkin／OpenAPIでの受入・契約テスト。実アプリを起動して実行する。
+      # 生成物が必要なら、段2とは独立に、このジョブ内で生成してから実行する
       - run: |
           echo "TODO 受入・契約テストのコマンドに差し替える"
           exit 1
@@ -68,7 +71,7 @@ jobs:
   #      夜間（schedule）は、変更の有無にかかわらず全体を検証する。
   #      ジョブ自体は毎回走り、対象外のPRでは手順を省略して成功にする（必須チェックが保留のままにならない）。
   stage5-formal:
-    needs: stage4-acceptance
+    needs: stage1-spec
     runs-on: ubuntu-latest
     permissions:
       contents: read
