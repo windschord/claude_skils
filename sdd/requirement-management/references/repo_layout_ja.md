@@ -7,7 +7,8 @@
 ├── spec/                      # 要求の正（CUE）。人が編集するのはここだけ
 │   ├── schema.cue             #   スキーマ（assets/templates/spec_schema_template.cue）
 │   ├── <ドメイン>.cue         #   要求・ストーリー
-│   └── formal/                #   Alloy / TLA+（状態遷移の定義）
+│   ├── model/                 #   状態遷移・業務ルールのCUE（変更で段5が動く）
+│   └── formal/                #   Alloy / TLA+
 ├── src/                       # 実装。要求IDをコメント・識別子で残す
 ├── tests/
 │   ├── unit/                  #   単体テスト

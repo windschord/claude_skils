@@ -1,30 +1,36 @@
-# リリース用ワークフロー（人が workflow_dispatch で起動。バージョンは自動決定）
-# 配置: .github/workflows/release.yml
-name: release
+# release-please によるリリース管理（Conventional Commits → リリース用PR → マージでタグ・リリース）
+# 配置: .github/workflows/release-please.yml
+# 前提: release-please-config.json / .release-please-manifest.json を置くこと。
+#       RELEASE_PLEASE_TOKEN（PATまたはGitHub Appのトークン）が必要。GITHUB_TOKEN で作ったPRは他のワークフローを起動しない。
+name: release-please
 
 on:
-  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
 
 permissions:
   contents: write
+  pull-requests: write
 
 jobs:
-  release:
-    if: github.ref == 'refs/heads/main'
+  release-please:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: googleapis/release-please-action@v4
+        with:
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  # リリース用PRで、人の確認が済んでいることを必須にする（このジョブを必須チェックにする）
+  human-review-gate:
+    if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'release-please--')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with: { fetch-depth: 0 }
       - uses: actions/setup-python@v5
         with: { python-version: "3.11" }
       - run: pip install pyyaml
-      # 人の確認が済んでいること（未確認・期限切れがあれば失敗）
       - run: python3 scripts/reqctl.py human-review --check
-      - name: バージョン決定・タグ付け・リリース作成
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          version=$(python3 scripts/reqctl.py next-version)
-          git tag "$version"
-          git push origin "$version"
-          gh release create "$version" --generate-notes

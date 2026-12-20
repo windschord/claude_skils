@@ -117,14 +117,14 @@ sdd-documentation（オーケストレーター）
   - `impact` / `next-id` / `stats`: 影響範囲・採番・件数サマリ
   - `trace`: コード・テストの要求ID参照を突合
   - `human-review`: 人の判断が要る箇所の一覧（`--check` で未確認・期限切れなら exit 1）
-  - `next-version`: レジストリの差分から次のSemVerを自動決定
 - **assets/templates/requirements_registry_template_ja.yaml** - 要求レジストリ雛形
 - **assets/templates/glossary_template_ja.yaml** - 用語集・検査ポリシー雛形
 - **assets/templates/change_proposal_template_ja.md** - 変更提案レポート（承認ゲート用）
 - **assets/templates/pr_design_note_template_ja.md** - PR設計ノート（設計の唯一の記録先）
 - **assets/templates/ci_req_lint_template.yml** - CI設定例（矛盾があればマージ阻止。段1・段2のみの簡易版）
 - **assets/templates/ci_quality_gates_template.yml** - 要求充足の5段階品質ゲート（CI）
-- **assets/templates/release_template.yml** - バージョン自動決定のリリースワークフロー
+- **assets/templates/release_template.yml** - release-please のワークフロー（人の確認ゲート付き）
+- **assets/templates/release_please_config.json** / **release_please_manifest.json** - release-please の設定
 - **assets/templates/approval_comment_template_ja.md** - 実機・手動検証の承認記録（PRコメント）
 - **assets/templates/spec_schema_template.cue** - `spec/` のCUEスキーマ
 - **assets/templates/pull_request_template_ja.md** - PRテンプレート
@@ -134,7 +134,7 @@ sdd-documentation（オーケストレーター）
 - **references/change_workflow_ja.md** - 追加・変更・廃止の判断基準と承認ゲート
 - **references/design_in_pr_ja.md** - 設計をPRに閉じる運用
 - **references/quality_gates_ja.md** - 5段階ゲート・実起動受入・手動検証管理・導入手順
-- **references/branch_release_ja.md** - ブランチ戦略（詳細）・保護設定・自動バージョニング・リリース手順
+- **references/branch_release_ja.md** - ブランチ戦略（詳細）・保護設定・release-please によるバージョニングとリリース
 - **references/repo_layout_ja.md** - リポジトリのフォルダ構成規約
 - **references/management_options_ja.md** - 管理方式の比較検討と採用理由
 - **references/migration_from_sdd_ja.md** - 既存 docs/sdd/ からの移行手順

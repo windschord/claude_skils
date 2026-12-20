@@ -8,6 +8,8 @@ on:
   pull_request:
   push:
     branches: [main]
+  schedule:
+    - cron: "0 17 * * *" # 毎晩（UTC 17:00 = 日本時間 翌2:00）に全体を検証する
 
 jobs:
   stage1-spec:
@@ -55,11 +57,26 @@ jobs:
       # 生成したGherkin／OpenAPIでの受入・契約テスト。実アプリを起動して実行する
       - run: echo "TODO: 受入・契約テストのコマンドに差し替える" && exit 1
 
+  # 段5: 状態遷移・業務ルールを定義したCUE（spec/model/）が変わったPRでだけ実行する。
+  #      夜間（schedule）は、変更の有無にかかわらず全体を検証する。
+  #      ジョブ自体は毎回走り、対象外のPRでは手順を省略して成功にする（必須チェックが保留のままにならない）。
   stage5-formal:
     needs: stage4-acceptance
-    # 状態遷移の定義が変わったPRだけで実行する（paths-filter等で判定）
-    if: ${{ vars.STATE_MODEL_CHANGED == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: echo "TODO: Alloy / TLA+ の検証コマンドに差し替える" && exit 1
+      - id: scope
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            model:
+              - 'spec/model/**'
+              - 'spec/formal/**'
+      - id: run
+        run: |
+          if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ steps.scope.outputs.model }}" = "true" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.run.outputs.run == 'true'
+        # Alloy / TLA+ の検証コマンドに差し替える（全体検証）。差し替えるまで失敗する雛形
+        run: echo "TODO: Alloy / TLA+ の検証コマンドに差し替える" && exit 1

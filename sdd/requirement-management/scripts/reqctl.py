@@ -8,7 +8,6 @@
   next-id   次に採番すべきIDを出力する
   stats     要求・ストーリーの件数サマリを出力する
   trace     コード・テスト内の要求ID参照を突合する（未実装の要求／存在しない要求への参照）
-  next-version  レジストリの差分から次のSemVerを自動決定する
   human-review  人の判断が要る箇所（未確認の手動検証・期限切れ・要求欠落の疑い）を一覧化する
 
 依存: PyYAML のみ（それ以外は標準ライブラリ）
@@ -1108,69 +1107,6 @@ def run_trace(reg: Registry, src: list[Path], tests: list[Path]) -> int:
 
 
 # --------------------------------------------------------------------------
-# next-version（SemVerの自動決定）
-# --------------------------------------------------------------------------
-
-def decide_bump(old: Registry | None, new: Registry) -> tuple[str, list[str]]:
-    """要求レジストリの差分から上げる桁（major/minor/patch）と根拠を決める.
-
-    major: 前回リリース時に有効だった要求が、廃止・置換・削除された
-    minor: 有効な要求が新たに増えた
-    patch: 上記以外
-    """
-    if old is None:
-        return "minor", ["前回リリースのレジストリがない（初回）"]
-    was_active = {rid for rid, r in old.requirements.items() if r.get("status") == "active"}
-    now_active = {rid for rid, r in new.requirements.items() if r.get("status") == "active"}
-    removed = sorted(
-        rid for rid in was_active
-        if rid not in new.requirements or new.requirements[rid].get("status") in RETIRED_STATUS)
-    added = sorted(now_active - set(old.requirements))
-    if removed:
-        return "major", [f"廃止・置換された要求: {', '.join(removed)}"]
-    if added:
-        return "minor", [f"追加された有効要求: {', '.join(added)}"]
-    return "patch", ["要求の追加・廃止なし"]
-
-
-def run_next_version(reg_dir: Path, prefix: str, base_ref: str | None) -> int:
-    """直近の v* タグ（または --base-ref）との差分から次のバージョンを出力する."""
-    import subprocess
-    import tempfile
-    git = lambda *a: subprocess.run(["git", *a], capture_output=True, text=True)
-    ref = base_ref
-    if not ref:
-        res = git("describe", "--tags", "--abbrev=0", "--match", f"{prefix}[0-9]*")
-        ref = res.stdout.strip() if res.returncode == 0 else None
-    cur = (0, 0, 0)
-    if ref:
-        m = re.match(rf"^{re.escape(prefix)}(\d+)\.(\d+)\.(\d+)", ref)
-        if not m:
-            sys.stderr.write(f"タグの形式が不正です: {ref}\n")
-            return 3
-        cur = tuple(int(x) for x in m.groups())
-    old = None
-    if ref:
-        with tempfile.TemporaryDirectory() as tmp:
-            arc = subprocess.run(["git", "archive", ref, str(reg_dir)], capture_output=True)
-            if arc.returncode == 0:
-                subprocess.run(["tar", "-x", "-C", tmp], input=arc.stdout, check=True)
-                old = load_registry(Path(tmp) / reg_dir)
-    bump, reasons = decide_bump(old, load_registry(reg_dir))
-    major, minor, patch = cur
-    if bump == "major":
-        # 0.x では互換性を壊す変更も minor として扱う（SemVer の初期開発版）
-        nxt = (0, minor + 1, 0) if major == 0 else (major + 1, 0, 0)
-    elif bump == "minor":
-        nxt = (major, minor + 1, 0)
-    else:
-        nxt = (major, minor, patch + 1)
-    sys.stderr.write(f"基準: {ref or '(なし)'} / 判定: {bump} / 根拠: {'; '.join(reasons)}\n")
-    print(f"{prefix}{nxt[0]}.{nxt[1]}.{nxt[2]}")
-    return 0
-
-
-# --------------------------------------------------------------------------
 # impact
 # --------------------------------------------------------------------------
 
@@ -1283,10 +1219,6 @@ def main(argv=None) -> int:
     p_tr.add_argument("--src", nargs="+", default=["src"], help="実装ディレクトリ（既定: src）")
     p_tr.add_argument("--tests", nargs="+", default=["tests"], help="テストディレクトリ（既定: tests）")
 
-    p_nv = sub.add_parser("next-version", help="レジストリの差分から次のSemVerを決める")
-    p_nv.add_argument("--prefix", default="v", help="タグの接頭辞（既定: v）")
-    p_nv.add_argument("--base-ref", default=None, help="比較元（既定: 直近の v* タグ）")
-
     p_hr = sub.add_parser("human-review", help="人の判断が要る箇所を一覧化する")
     p_hr.add_argument("--check", action="store_true", help="未確認・期限切れがあれば exit 1（人の承認ゲート用）")
 
@@ -1327,9 +1259,6 @@ def main(argv=None) -> int:
 
     if args.command == "trace":
         return run_trace(reg, [Path(p) for p in args.src], [Path(p) for p in args.tests])
-
-    if args.command == "next-version":
-        return run_next_version(root, args.prefix, args.base_ref)
 
     if args.command == "human-review":
         return run_human_review(reg, args.check)
