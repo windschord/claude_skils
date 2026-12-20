@@ -827,7 +827,7 @@ def check_verification_meta(reg: Registry) -> list[dict]:
                                        f"acceptance({ref}) に確認情報があるが method がない（人の確認対象にするなら method を書く）"))
                 continue
             if method is None:
-                out.append(finding(LEVEL_WARN, "W-METHOD", rid, f"{kind}({ref}) に method（device / manual）がありません"))
+                out.append(finding(LEVEL_ERROR, "E-METHOD", rid, f"{kind}({ref}) に method（device / manual）がありません（manual は必須）"))
             last = v.get("last_verified")
             if not last:
                 out.append(finding(LEVEL_WARN, "W-UNCONFIRMED", rid,

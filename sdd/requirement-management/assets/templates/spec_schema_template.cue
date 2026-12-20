@@ -16,6 +16,10 @@ import "strings"
 	method?:        "device" | "manual"
 	last_verified?: #Date
 	verified_by?:   string // 確認した人。AI・botは不可
+	// manual は種別（method）が必須
+	if kind == "manual" {
+		method: "device" | "manual"
+	}
 }
 
 #Requirement: {
