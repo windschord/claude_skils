@@ -70,7 +70,7 @@
 | `kind` | 必須 | `test` / `manual` / `metric` / `review` / `acceptance`（実起動の受入） |
 | `ref` | 必須 | `test` の場合は `tests/test_auth.py::test_login` 形式。それ以外は手順名や監視クエリ |
 
-`acceptance` には `observable` を、人が確認する検証（`manual`、または `method` を書いた `acceptance`）には `method` / `last_verified` / `verified_by` を持たせる（未記入は警告）。`method` を書かない `acceptance` は、CIで自動実行する受入テストとして扱い、人の確認対象にしない。
+`acceptance` には `observable` を、人が確認する検証（`manual`、または `method` を書いた `acceptance`）には `method` / `last_verified` / `verified_by` を持たせる。`manual` の `method` は必須（未記入は `E-METHOD`）で、`last_verified` / `verified_by` の未記入は警告。`method` を書かない `acceptance` は、CIで自動実行する受入テストとして扱い、人の確認対象にしない。
 
 | フィールド | 説明 |
 |-----------|------|
@@ -79,7 +79,7 @@
 | `last_verified` | 最終確認日 `YYYY-MM-DD`。翌日までは許す（CIはUTCで、承認者のタイムゾーンとずれるため）。それより先の日付は `E-SCHEMA` |
 | `verified_by` | 確認者 |
 
-`method` が不正なら `E-SCHEMA`。`policy.manual_stale_days`（既定180）を超えた確認は期限切れとして警告する。
+`method` が不正なら `E-SCHEMA`、`manual` で未記入なら `E-METHOD`。`policy.manual_stale_days`（既定180）を超えた確認は期限切れとして警告する。
 
 `kind: test` の `ref` は `validate --check-tests` で `::` より前のパスの実在を確認する。
 

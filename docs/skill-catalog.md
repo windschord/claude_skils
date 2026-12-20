@@ -193,13 +193,15 @@ SDDタスク（GitHub Issue）を進めてください
 **成果物:**
 
 ```text
+spec/                        # CUEを使う場合の要求の正（使わない場合は作らない）
 docs/requirements/
 ├── glossary.yaml            # 用語集＋検査ポリシー
 ├── <ドメイン>.yaml           # 要求とユーザーストーリー
 └── generated/               # 自動生成（手で編集しない）
     ├── index.md             # 全要求一覧＋墓標
     ├── traceability.md      # ストーリー→要求→検証 マトリクス
-    └── graph.md             # Mermaid関係グラフ
+    ├── graph.md             # Mermaid関係グラフ
+    └── human_review.md      # 人の判断が要る箇所の一覧
 ```
 
 **検証コマンド:**

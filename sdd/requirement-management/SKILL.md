@@ -155,7 +155,7 @@ python3 scripts/reqctl.py human-review [--check]       # 人の判断が要る�
 | 矛盾 | E-CONFLICT-NUM / E-CONFLICT-FACT | 数値制約・事実主張の充足不能 |
 | 循環 | E-CYCLE | 依存関係の循環 |
 | カバレッジ | E-NOVERIFY / E-ORPHAN-US / W-ORPHAN-REQ | 検証手段とストーリー被覆 |
-| 実機・受入 | E-VERIFIER-AI / W-UNCONFIRMED / W-MANUAL-STALE / W-VERIFIER / W-ACCEPT-OBSERVABLE | 確認者がAI・未確認・期限切れ・確認者なし・観測条件なし |
+| 実機・受入 | E-METHOD / E-VERIFIER-AI / W-UNCONFIRMED / W-MANUAL-STALE / W-VERIFIER / W-ACCEPT-OBSERVABLE | 確認者がAI・未確認・期限切れ・確認者なし・観測条件なし |
 | トレース（`trace`） | E-TRACE-NOIMPL / E-TRACE-NOTEST / E-TRACE-UNKNOWN / E-TRACE-RETIRED | 実装漏れ・テスト漏れ・要求外の参照・廃止済みの参照 |
 | 品質 | W-AMBIGUOUS / W-EARS / W-TERM-ALIAS / W-DUP | 曖昧表現・記法・用語ゆれ・重複疑い |
 

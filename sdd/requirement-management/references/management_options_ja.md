@@ -29,7 +29,7 @@
 
 - **正**: `docs/requirements/*.yaml`（CUEを使うプロジェクトは `spec/` のCUEが正で、このYAMLは生成物）
 - **検査**: `reqctl.py validate`（CIで強制）
-- **閲覧**: `generated/index.md` / `traceability.md` / `graph.md`
+- **閲覧**: `generated/index.md` / `traceability.md` / `graph.md` / `human_review.md`
 
 **利点**: 数値矛盾・事実矛盾・孤立・循環・検証欠落を機械判定できる。ローカルで完結し、CIで差し止められる。人間向けの表は生成物なので手入力のずれが起きない。
 
