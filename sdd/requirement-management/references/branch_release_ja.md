@@ -54,7 +54,7 @@ squashマージのコミットメッセージ（PRタイトル）が種別を決
 
 1. 初回のみ、`assets/templates/release_please_*.json` を `release-please-config.json` と `.release-please-manifest.json` として置き、`release_template.yml` を `.github/workflows/release-please.yml` に置く。
 2. `main` にマージすると、release-please がリリース用PR（ブランチ `release-please--*`）を作り、更新し続ける。
-3. リリース用PRには、`human-review --check`（未確認・期限切れがあれば失敗）と品質ゲートが走る。両方を必須チェックにする。
+3. リリース用PRには、`human-review --check`（未確認・確認者なし・期限切れ・日付不正があれば失敗）と品質ゲートが走る。両方を必須チェックにする。
 4. 人がリリース用PRを承認してマージすると、タグ（`v<MAJOR>.<MINOR>.<PATCH>`）とGitHub Releaseが作られる。**マージがリリースの承認**。
 5. リリース用PRの作成は、`GITHUB_TOKEN` では他のワークフローが起動しない。PATまたはGitHub Appのトークンを `RELEASE_PLEASE_TOKEN` に登録する。
 6. リリースノートに、追加・廃止された要求IDを載せたいときは、コミット本文に要求IDを書く。

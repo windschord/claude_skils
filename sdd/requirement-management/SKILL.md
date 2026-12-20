@@ -125,7 +125,7 @@ python3 scripts/reqctl.py human-review [--check]       # 人の判断が要る�
 3. `assets/templates/pr_design_note_template_ja.md` を読み込み、PR本文に設計ノートを書く。
 4. 実装とテストを書き、テスト名を要求の `verification` に登録する（CUEありは `spec/` に書き、`cue export` で再生成する）。
 5. `validate --check-tests` でテストの存在を確認する。
-6. PRのURLを `design_refs` に追加する（URLのみ。設計内容は書かない）。設計判断が要求の理由そのものを変えた場合は、あわせて `rationale` を更新する。
+6. PRのURLを `design_refs` に追加する（CUEありは `spec/` に書いて `cue export` で再生成。URLのみ。設計内容は書かない）。設計判断が要求の理由そのものを変えた場合は、あわせて `rationale` を更新する。
 
 詳細は `references/design_in_pr_ja.md` を参照。
 

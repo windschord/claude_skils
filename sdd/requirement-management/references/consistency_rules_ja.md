@@ -30,7 +30,7 @@
 | コード | 内容 | 対処 |
 |--------|------|------|
 | `E-LOAD` | YAMLパース失敗、ID重複、トップレベル型不正 | 構文を直す。ID重複は片方を採番し直す |
-| `E-SCHEMA` | 必須フィールド欠落、enum値・日付書式の不正 | `references/data_model_ja.md` の表と突き合わせる |
+| `E-SCHEMA` | 必須フィールド欠落、enum値・日付書式の不正、未来日付（`last_verified` が翌日より先） | `references/data_model_ja.md` の表と突き合わせる |
 | `E-IDFMT` | IDが `REQ-0001` / `US-001` 形式でない | `next-id` で採番し直す |
 | `E-REF` | `depends_on` などの参照先が存在しない | IDの誤記か、参照先の削除。参照先を復活させるか参照を外す |
 | `E-CYCLE` | `depends_on` / `refines` が循環している | 依存の向きを見直す。相互依存は多くの場合1つの要求に統合できる |

@@ -214,7 +214,7 @@ python3 scripts/reqctl.py generate                          # 生成物の更新
 
 ```bash
 python3 scripts/reqctl.py trace --src src --tests tests   # 実装漏れ・テスト漏れ・要求外の参照
-python3 scripts/reqctl.py human-review --check            # 未確認・期限切れの手動検証があれば失敗
+python3 scripts/reqctl.py human-review --check            # 未確認・確認者なし・期限切れ・日付不正があれば失敗
 ```
 
 CIで、仕様検証（段1）を先に実行し、通ったら再生成の差分ゼロ・要求IDトレース・受入・契約テスト・形式検証（`spec/model/` の変更時＋毎晩の全体検証）を並列で実行し、ブランチ保護で必須にします。要求の欠落と検証不能は機械で確定できないため、「人の判断が要る箇所の一覧」として出力し、人が承認します。PR・Issueテンプレート、ブランチ戦略、リリースバージョン管理の既定も同梱しています。詳細は `sdd/requirement-management/references/quality_gates_ja.md` と `branch_release_ja.md`。

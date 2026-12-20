@@ -147,7 +147,7 @@ def load_registry(root: Path) -> Registry:
     for path in files:
         try:
             data = yaml.safe_load(path.read_text(encoding="utf-8"))
-        except yaml.YAMLError as exc:
+        except (yaml.YAMLError, ValueError) as exc:
             reg.load_errors.append((str(path), f"YAMLパースエラー: {exc}"))
             continue
         if data is None:
