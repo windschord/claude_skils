@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS project (
 
 -- 項目マスタ（initで assets/master/ipa_nfr_items_ja.csv からロード。実行時は読み取り専用）
 CREATE TABLE IF NOT EXISTS nfr_items (
-    item_id         TEXT PRIMARY KEY,                  -- IPA 4階層ID（例: A.2.1.1）
+    item_id         TEXT PRIMARY KEY NOT NULL,         -- IPA 4階層ID（例: A.2.1.1）
     category        TEXT NOT NULL,                     -- カテゴリ記号（A〜F）
     category_name   TEXT NOT NULL,                     -- カテゴリ名（可用性 等）
     item_name       TEXT NOT NULL,                     -- 項目名
@@ -34,7 +34,7 @@ CREATE TABLE IF NOT EXISTS nfr_items (
 
 -- 対象システムの選択結果（ヒアリング結果の登録先。registerでUPSERT）
 CREATE TABLE IF NOT EXISTS selections (
-    item_id            TEXT PRIMARY KEY
+    item_id            TEXT PRIMARY KEY NOT NULL
                        REFERENCES nfr_items(item_id),  -- 対象項目
     level              TEXT,                           -- 選択レベル（L0-L5。無い項目は空）
     value              TEXT,                           -- 選択値・具体値

@@ -38,6 +38,7 @@ AI（ヒアリング・顧客指摘への対応方針の判断）とは役割を
 
 import argparse
 import contextlib
+import hashlib
 import csv
 import json
 import os
@@ -136,6 +137,47 @@ def _build_conn(master_path=None) -> sqlite3.Connection:
     return conn
 
 
+_LOADED_DIGESTS: dict = {}
+
+
+def _file_digest(path: Path) -> str:
+    """ファイル内容のSHA-256を返す（同時更新の検出用）。"""
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _resolve_master(master_file, data_path: Path):
+    """YAMLに保存されたマスタ参照を実パスへ解決する。
+
+    相対パスはYAMLの置かれたディレクトリ基準で解決する。旧形式（カレント基準で
+    保存されたもの）の相対パスは、YAML基準で見つからない場合のみカレント基準へ戻す。
+    """
+    if not master_file:
+        return None
+    p = Path(master_file)
+    if p.is_absolute():
+        return str(p)
+    beside = data_path.resolve().parent / p
+    return str(beside) if beside.exists() else str(p)
+
+
+def _master_ref_for_storage(master, data_path: str):
+    """init --master で指定されたパスを、YAML基準の相対パス（不可なら絶対パス）にして返す。"""
+    if not master:
+        return None
+    target = Path(master).resolve()
+    try:
+        return os.path.relpath(target, Path(data_path).resolve().parent)
+    except ValueError:
+        return str(target)
+
+
+def _md_cell(text) -> str:
+    """Markdown表のセルに入れる文字列をエスケープする（縦線とセル内改行）。"""
+    if text is None:
+        return ""
+    return str(text).replace("|", "\\|").replace("\r\n", "<br>").replace("\n", "<br>")
+
+
 def load_data(data_path: str) -> sqlite3.Connection:
     """唯一のデータ入口: YAMLをロードし、インメモリSQLiteを構築して全制約を検証する。
 
@@ -154,14 +196,15 @@ def load_data(data_path: str) -> sqlite3.Connection:
     if not isinstance(doc, dict) or "project" not in doc:
         die(f"データ形式が不正です（projectセクションがありません）: {data_path}")
     fmt = doc.get("format_version")
-    if fmt != 1:
+    if type(fmt) is not int or fmt != 1:
         die(
             f"未対応のformat_versionです: {fmt!r}（本スクリプトは format_version: 1 のみ対応。"
             "欠落している場合は追記してください）"
         )
 
     project = doc.get("project") or {}
-    conn = _build_conn(project.get("master_file"))
+    conn = _build_conn(_resolve_master(project.get("master_file"), path))
+    _LOADED_DIGESTS[str(path.resolve())] = _file_digest(path)
     try:
         conn.execute(
             "INSERT INTO project (id, system_name, model_system, master_file,"
@@ -316,7 +359,16 @@ def save_data(conn, data_path: str) -> None:
     except SystemExit:
         tmp.unlink(missing_ok=True)
         raise
+    key = str(path.resolve())
+    loaded = _LOADED_DIGESTS.get(key)
+    if loaded is not None and path.exists() and _file_digest(path) != loaded:
+        tmp.unlink(missing_ok=True)
+        die(
+            "データファイルが読み込み後に別の操作で更新されています。"
+            "上書きすると先の更新が失われるため保存を中止しました（再実行してください）"
+        )
     os.replace(tmp, path)
+    _LOADED_DIGESTS[key] = _file_digest(path)
 
 
 # ---------------------------------------------------------------- init
@@ -328,7 +380,8 @@ def cmd_init(args) -> None:
     conn.execute(
         "INSERT INTO project (id, system_name, model_system, master_file,"
         " created_at, updated_at) VALUES (1, ?, ?, ?, ?, ?)",
-        (args.project, args.model_system, args.master or None, now(), now()),
+        (args.project, args.model_system,
+         _master_ref_for_storage(args.master, args.data), now(), now()),
     )
     conn.commit()
     counts = conn.execute(
@@ -405,11 +458,12 @@ def cmd_hearing_sheet(args) -> None:
         for r in subset:
             dup = f"{r['duplicate_of']}と重複（同値を登録）" if r["duplicate_of"] else "—"
             row = (
-                f"| {r['item_id']} | {r['item_name']} | {r['question'] or '—'} |"
-                f" {r['metric_hint'] or '—'} | {dup} |"
+                f"| {r['item_id']} | {_md_cell(r['item_name'])} |"
+                f" {_md_cell(r['question']) or '—'} |"
+                f" {_md_cell(r['metric_hint']) or '—'} | {dup} |"
             )
             if args.all:
-                current = r["value"] or r["level"] or "未登録"
+                current = _md_cell(r["value"] or r["level"]) or "未登録"
                 row += f" {current} |"
             lines.append(row)
         lines.append("")
@@ -434,16 +488,30 @@ def cmd_register(args) -> None:
     if not selections:
         die("selections が空です")
     known = {r["item_id"] for r in conn.execute("SELECT item_id FROM nfr_items")}
-    registered, skipped = 0, []
+    registered, skipped, judgement_reset = 0, [], []
     for s in selections:
         item_id = s.get("item_id")
         if item_id not in known:
             skipped.append(item_id)
             continue
+        prev = conn.execute(
+            "SELECT level, value, customer_judgement FROM selections WHERE item_id = ?",
+            (item_id,),
+        ).fetchone()
+        if (
+            prev and prev["customer_judgement"] != "未確認"
+            and ((prev["level"] or "") != (s.get("level") or "")
+                 or (prev["value"] or "") != (s.get("value") or ""))
+        ):
+            judgement_reset.append(f"{item_id}（{prev['customer_judgement']}）")
         conn.execute(
             "INSERT INTO selections (item_id, level, value, note, updated_at)"
             " VALUES (?, ?, ?, ?, ?)"
             " ON CONFLICT(item_id) DO UPDATE SET"
+            " customer_judgement = CASE"
+            "  WHEN COALESCE(selections.level, '') = COALESCE(excluded.level, '')"
+            "   AND COALESCE(selections.value, '') = COALESCE(excluded.value, '')"
+            "  THEN selections.customer_judgement ELSE '未確認' END,"
             " level = excluded.level, value = excluded.value, note = excluded.note,"
             " updated_at = excluded.updated_at",
             (item_id, s.get("level"), s.get("value"), s.get("note"), now()),
@@ -452,6 +520,11 @@ def cmd_register(args) -> None:
     conn.commit()
     save_data(conn, args.data)
     print(f"登録完了: {registered}項目")
+    if judgement_reset:
+        print(
+            f"  値の変更により顧客判定を「未確認」へ戻しました: {', '.join(judgement_reset)}"
+            "（変更後の値は顧客未確認のため、更新版Excelで再確認を依頼してください）"
+        )
     if skipped:
         print(f"  マスタに存在しないためスキップ: {', '.join(map(str, skipped))}")
     for d in _one_sided_dups(conn):
@@ -754,7 +827,7 @@ def cmd_import_feedback(args) -> None:
 
     conn = load_data(args.data)
     wb = load_workbook(args.input, data_only=True)
-    imported, updated_judgements, skipped_dup = [], 0, 0
+    imported, updated_judgements, skipped_dup, stale_judgements = [], 0, 0, 0
 
     # --- シート1: 項目別の判定・コメント ---
     if SHEET_GRADE not in wb.sheetnames:
@@ -779,6 +852,24 @@ def cmd_import_feedback(args) -> None:
                 file=sys.stderr,
             )
             judgement = ""
+        if judgement and judgement != "未確認" and "選択レベル" in hmap and "選択値・具体値" in hmap:
+            sel = conn.execute(
+                "SELECT level, value FROM selections WHERE item_id = ?", (item_id,)
+            ).fetchone()
+            seen_level = str(row[hmap["選択レベル"] - 1].value or "").strip()
+            seen_value = str(row[hmap["選択値・具体値"] - 1].value or "").strip()
+            if sel and (
+                seen_level != (sel["level"] or "").strip()
+                or seen_value != (sel["value"] or "").strip()
+            ):
+                print(
+                    f"  警告: {item_id} は顧客が確認した値（{seen_level} {seen_value}）が"
+                    f"現行データ（{sel['level'] or ''} {sel['value'] or ''}）と一致しないため、"
+                    f"顧客判定「{judgement}」は反映しません（最新のExcelで再確認を依頼してください）",
+                    file=sys.stderr,
+                )
+                stale_judgements += 1
+                judgement = ""
         if judgement and judgement != "未確認":
             cur = conn.execute(
                 "UPDATE selections SET customer_judgement = ?, updated_at = ?"
@@ -852,6 +943,8 @@ def cmd_import_feedback(args) -> None:
     save_data(conn, args.data)
     print(f"取り込み完了: {args.input}")
     print(f"  顧客判定の更新: {updated_judgements}項目")
+    if stale_judgements:
+        print(f"  値の不一致で判定を反映しなかった項目: {stale_judgements}項目（警告を参照）")
     print(f"  新規指摘: {len(imported)}件（重複スキップ: {skipped_dup}件）")
     for fid, kind, target, text in imported:
         label = target if kind == "item" else f"グレード外/{target or '分類なし'}"
@@ -934,8 +1027,9 @@ def cmd_dump(args) -> None:
             print("|--------|--------|-----------|--------|------|---------|")
             for i in subset:
                 print(
-                    f"| {i['item_id']} | {i['item_name']} | {i['level'] or '未登録'} |"
-                    f" {i['value'] or ''} | {i['note'] or ''} |"
+                    f"| {i['item_id']} | {_md_cell(i['item_name'])} |"
+                    f" {_md_cell(i['level']) or '未登録'} |"
+                    f" {_md_cell(i['value'])} | {_md_cell(i['note'])} |"
                     f" {i['customer_judgement'] or '未確認'} |"
                 )
             print()
@@ -951,7 +1045,8 @@ def cmd_dump(args) -> None:
                 )
                 print(
                     f"| {f['id']} | {'項目指摘' if f['kind'] == 'item' else 'グレード外要求'} |"
-                    f" {target} | {f['feedback']} | {f['response'] or '未定'} | {f['status']} |"
+                    f" {_md_cell(target)} | {_md_cell(f['feedback'])} |"
+                    f" {_md_cell(f['response']) or '未定'} | {f['status']} |"
                 )
     conn.close()
 
@@ -973,7 +1068,8 @@ def _parse_duration_hours(text: str):
     if not text:
         return None
     candidates = [
-        v for k, v in DURATION_KEYWORDS.items() if k in text
+        v for k, v in DURATION_KEYWORDS.items()
+        if re.search(r"(?<![0-9０-９.])" + re.escape(k), text)
     ] + [
         float(m.group(1)) * UNIT_HOURS[m.group(2)] for m in DURATION_RE.finditer(text)
     ]
@@ -1120,6 +1216,7 @@ def cmd_generate_design(args) -> None:
     text = text.replace("{{date}}", datetime.now(JST).strftime("%Y年%m月%d日"))
 
     unresolved = []
+    tentative = set()
 
     def _resolve(m: re.Match) -> str:
         """プレースホルダをDB値に置換する。未登録は[要確認]を返す。"""
@@ -1138,11 +1235,23 @@ def cmd_generate_design(args) -> None:
             unresolved.append(item_id)
             return f"`[要確認: {item_id} 未登録]`"
         if kind == "vl":
-            return f"{value}（{level}）" if value and level else (value or level)
-        return value or level
+            shown = f"{value}（{level}）" if value and level else (value or level)
+        else:
+            shown = value or level
+        if "要確認" in note:
+            tentative.add(item_id)
+            shown += " ※要確認"
+        return shown
+
+    def _render_line(line: str) -> str:
+        """1行分のプレースホルダを置換する。表の行では値の縦線・改行をエスケープする。"""
+        in_table = line.lstrip().startswith("|")
+        return PLACEHOLDER_RE.sub(
+            lambda m: _md_cell(_resolve(m)) if in_table else _resolve(m), line
+        )
 
     referenced = {m.group(2) for m in PLACEHOLDER_RE.finditer(text)}
-    text = PLACEHOLDER_RE.sub(_resolve, text)
+    text = "\n".join(_render_line(line) for line in text.split("\n"))
 
     # グレード外要求の対応表を機械生成
     fb = conn.execute(
@@ -1155,9 +1264,11 @@ def cmd_generate_design(args) -> None:
         ]
         for f in fb:
             lines.append(
-                f"| {f['id']} | {f['classification'] or '—'} | {f['feedback']} |"
-                f" {f['background'] or '—'} | {f['requested_priority'] or '—'} |"
-                f" {f['response'] or '`[要確認: 対応方針未定]`'} |"
+                f"| {f['id']} | {_md_cell(f['classification']) or '—'} |"
+                f" {_md_cell(f['feedback'])} |"
+                f" {_md_cell(f['background']) or '—'} |"
+                f" {_md_cell(f['requested_priority']) or '—'} |"
+                f" {_md_cell(f['response']) or '`[要確認: 対応方針未定]`'} |"
                 f" {STATUS_LABELS.get(f['status'], f['status'])} |"
             )
         table = "\n".join(lines)
@@ -1176,6 +1287,11 @@ def cmd_generate_design(args) -> None:
     print(f"運用設計書を生成しました: {args.output}")
     print(f"  参照項目: {len(referenced)}項目 / 登録済み: {registered}/{len(items)}項目")
     print(f"  [要確認]（未登録）: {len(set(unresolved))}箇所")
+    if tentative:
+        print(
+            f"  ※要確認（仮設定値・本文に印付き）: {len(tentative)}項目"
+            f"（{', '.join(sorted(tentative))}）"
+        )
     if uncovered:
         print(f"  警告: テンプレートで参照されていない項目: {', '.join(uncovered)}")
     else:
@@ -1219,7 +1335,10 @@ def _set_ja_font(doc, font_name: str = "游ゴシック") -> None:
 def _add_table(doc, rows: list) -> None:
     """Markdownの表行をWordの表（Table Grid・ヘッダー太字）へ変換する。"""
     cells = [
-        [c.strip() for c in line.strip().strip("|").split("|")]
+        [
+            c.strip().replace("\\|", "|").replace("<br>", "\n")
+            for c in re.split(r"(?<!\\)\|", line.strip().strip("|"))
+        ]
         for line in rows
         if not re.match(r"^\s*\|?[\s:|-]+\|?\s*$", line)
     ]

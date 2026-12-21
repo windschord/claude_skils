@@ -8,6 +8,7 @@
 - **SQLiteはディスクに保存されない**。`init` を除く全サブコマンドが起動時に「YAMLロード → `:memory:` SQLiteを制約スキーマから再構築 → 全行INSERT」を行い、この時点でCHECK/FK/PK/NOT NULLの全制約が検証される。YAMLの変更（手編集含む）は次のコマンド実行時に必ず最新内容で検証される（`init` は新規作成のためロードしないが、保存時のラウンドトリップ検証で同じロード処理による検証を受ける）
 - **保存はラウンドトリップ検証つき**: 「検証済みインメモリDBの直列化 → 再ロードによる再検証 → 内容一致確認 → 原子的rename」の順で行われ、制約違反の内容や壊れたファイルがYAMLに残ることはない
 - 手編集後の明示的な確認には `validate` サブコマンドを使う
+- **同時更新の検出**: 読み込み後に別プロセスがデータファイルを更新していた場合、保存を中止してエラー終了する（先の更新を上書きして消さないため）。厳密な排他制御ではないので、同じデータファイルに対するコマンドは並行実行せず順に実行すること
 
 ## 保存形式（nfr.yaml）
 
@@ -16,7 +17,7 @@ format_version: 1          # 必須。1のみ許容（欠落・他の値はロ�
 project:
   system_name: B2B受発注管理SaaS
   model_system: 2          # 1〜3のみ許容
-  master_file: null        # カスタム項目マスタ使用時のみパス
+  master_file: null        # カスタム項目マスタ使用時のみ。YAMLのあるディレクトリ基準の相対パス（initが変換して保存）
   created_at: '2026-07-24 11:41:00'
   updated_at: '2026-07-24 11:41:00'
 selections:                # 項目IDをキーとするマッピング（重複キーはロード時にエラー）
@@ -61,7 +62,7 @@ CREATE TABLE IF NOT EXISTS project (
 
 -- 項目マスタ（全コマンドが assets/master/ipa_nfr_items_ja.csv から毎回ロード。YAMLには保存されない）
 CREATE TABLE IF NOT EXISTS nfr_items (
-    item_id         TEXT PRIMARY KEY,                  -- IPA 4階層ID（例: A.2.1.1）
+    item_id         TEXT PRIMARY KEY NOT NULL,         -- IPA 4階層ID（例: A.2.1.1）
     category        TEXT NOT NULL,                     -- カテゴリ記号（A〜F）
     category_name   TEXT NOT NULL,                     -- カテゴリ名（可用性 等）
     item_name       TEXT NOT NULL,                     -- 項目名
@@ -75,7 +76,7 @@ CREATE TABLE IF NOT EXISTS nfr_items (
 
 -- 対象システムの選択結果（ヒアリング結果の登録先。registerでUPSERT）
 CREATE TABLE IF NOT EXISTS selections (
-    item_id            TEXT PRIMARY KEY
+    item_id            TEXT PRIMARY KEY NOT NULL
                        REFERENCES nfr_items(item_id),  -- 対象項目
     level              TEXT,                           -- 選択レベル（L0-L5。無い項目は空）
     value              TEXT,                           -- 選択値・具体値
@@ -140,7 +141,7 @@ CREATE TABLE IF NOT EXISTS feedback (
 - `value`: 具体値。未定の場合でも登録する場合は「[要確認]」等を記載
 - `note`: 設計根拠・補足。省略可
 - トップレベルが配列のJSON（`[{...}, ...]`）も受け付ける
-- 同一item_idを再登録すると上書き（UPSERT）される。顧客判定（customer_judgement）は上書きされない
+- 同一item_idを再登録すると上書き（UPSERT）される。顧客判定（customer_judgement）は、`level` と `value` が変わらない限り保持される。**`level` または `value` が変わった項目は「未確認」へ戻る**（顧客が承認したのは変更前の値であるため。`note` のみの変更では戻らない）
 
 ## statusのライフサイクル
 
