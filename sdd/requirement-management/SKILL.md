@@ -76,7 +76,7 @@ python3 scripts/reqctl.py version                      # このスクリプト�
 
 ### 0. 初期化（レジストリが存在しない場合）
 
-1. `docs/requirements/` を作成する。CUEを使うなら、あわせて `spec/` を作り、`assets/templates/spec_schema_template.cue` を `spec/schema.cue` に置く（要求は `spec/requirements.cue`、出力は `docs/requirements/requirements.yaml`）。
+1. `docs/requirements/` を作成する。CUEを使うかはユーザーに確認する（既定はCUEを使う）。CUEを使うなら、`cue` をCIと同じ版で入れる（例: `go install cuelang.org/go/cmd/cue@v0.18.1`。版を上げるときは、CIテンプレートの `setup-cue` の版もすべて同時に上げる。版が違うと出力形式の差で段2が落ちる）。そのうえで、あわせて `spec/` を作り、`assets/templates/spec_schema_template.cue` を `spec/schema.cue` に置く（要求は `spec/requirements.cue`、出力は `docs/requirements/requirements.yaml`）。
 2. `assets/templates/glossary_template_ja.yaml` を読み込み、`glossary.yaml` としてコピーして用語を埋める。
 3. CUEなしのとき: `assets/templates/requirements_registry_template_ja.yaml` を読み込み、`<ドメイン>.yaml` としてコピーする。CUEありのとき: `spec/requirements.cue` に要求を書き、`cue export ./spec --out yaml > docs/requirements/requirements.yaml` で生成する（雛形の項目名は同じ）。
 4. `scripts/reqctl.py` をプロジェクトの `scripts/` にコピーするか、スキルのパスを直接実行する。
@@ -129,9 +129,10 @@ python3 scripts/reqctl.py version                      # このスクリプト�
 1. 実装対象の要求IDを確定する（`generated/traceability.md` から選ぶ）。
 2. 設計を検討する。**設計内容はレジストリに書かない。**
 3. `assets/templates/pr_design_note_template_ja.md` を読み込み、PR本文に設計ノートを書く。
-4. 実装とテストを書き、テスト名を要求の `verification` に登録する（CUEありは `spec/` に書き、`cue export` で再生成する）。
-5. `validate --check-tests` でテストの存在を確認する。
-6. PRのURLを `design_refs` に追加する（CUEありは `spec/` に書いて `cue export` で再生成。URLのみ。設計内容は書かない）。設計判断が要求の理由そのものを変えた場合は、あわせて `rationale` を更新する。
+4. 実装とテストを書き、テスト名を要求の `verification` に登録する（CUEありは `spec/` に書き、`cue export` で再生成する）。実装している関数と登録したテストの直前に、要求IDをコメントで書く。
+5. 要求を実装し終えたら、その要求を `draft` から `active` にする（`draft` のままだと `trace` も `human-review --check` も対象にせず、ゲートを素通りする）。
+6. `validate --check-tests` でテストの存在を、`trace` で実装・テストの要求IDを確認し、どちらもエラー0にする。
+7. PRのURLを `design_refs` に追加する（CUEありは `spec/` に書いて `cue export` で再生成。URLのみ。設計内容は書かない）。設計判断が要求の理由そのものを変えた場合は、あわせて `rationale` を更新する。
 
 詳細は `references/design_in_pr_ja.md` を参照。
 

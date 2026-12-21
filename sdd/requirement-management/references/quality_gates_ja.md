@@ -87,7 +87,7 @@
 
 1. Claudeが `human-review` の一覧と確認手順を提示する。
 2. ユーザーが実機で確認し、Claudeに「OK」と伝える。**OKがなければ次に進まない。** 対象の要求IDが曖昧なときは、Claudeが聞き返す。
-3. ClaudeがPRに、`assets/templates/approval_comment_template_ja.md` の形式でコメントを書く。記録するのは、承認者・承認日時・対象要求ID・検証の種別と参照・確認した対象の指紋（`reqctl.py digest <ID>` の値。確認手順を提示したときの値）・OKの原文（会話の該当発言）。
+3. ClaudeがPRに、`assets/templates/approval_comment_template_ja.md` の形式でコメントを書く。PRがまだないとき（リリース用PRが落ちて、確認記録だけを `docs/<要約>` ブランチで直すときなど）は、先に手順4の更新をコミットしてPRを作り、そのPRに承認コメントを書く。記録するのは、承認者・承認日時・対象要求ID・検証の種別と参照・確認した対象の指紋（`reqctl.py digest <ID>` の値。確認手順を提示したときの値）・OKの原文（会話の該当発言）。
 4. `last_verified`（承認日）・`verified_by`（承認者の名前）・`verified_digest`（承認コメントの指紋）を、承認コメントの内容どおりに、正（CUEありは `spec/` に書いて `cue export` で再生成、なしはYAML）へ書く。`verified_by` はOKを出した人の名前で、AIの名前は書かない。提示したあとで要求や検証手段が変わり、指紋が承認コメントの値と違うときは、書かずに確認をやり直す。
 5. PRにコメントとレジストリの更新がそろったことを、PRテンプレートの確認チェックで人が確かめる。
 
@@ -99,8 +99,9 @@ OKとして扱うのは、承認者本人がClaudeに直接書いた発言だけ
 1. `assets/templates/ci_quality_gates_template.yml` を `.github/workflows/quality-gates.yml` に置き、段4・段5のコマンドをプロジェクトのものに差し替える。
 2. `assets/templates/pull_request_template_ja.md` を `.github/PULL_REQUEST_TEMPLATE.md` に置く。
 3. `assets/templates/issue_*_ja.yml` を `.github/ISSUE_TEMPLATE/` に置く。
-4. CI基盤はGitHub Actionsのみを対象とする。ブランチ保護で各ジョブを必須チェックにする（手順は `branch_release_ja.md`）。必須チェックにしないと、ゲートが落ちてもマージできてしまう。
-5. `scripts/reqctl.py` はスキルからコピーして使うため、スキルを更新したら `python3 scripts/reqctl.py version` とスキル側の版（SKILL.md の `metadata.version`）を比べ、違えば差し替える。
+4. （任意）release-please でリリースを管理するなら、`assets/templates/release_template.yml` を `.github/workflows/release-please.yml` に置き、`release_please_*.json` を置く（手順は `branch_release_ja.md`）。置かないときは、`human-review-gate` を必須チェックにしない。
+5. CI基盤はGitHub Actionsのみを対象とする。ブランチ保護で各ジョブを必須チェックにする（手順は `branch_release_ja.md`）。必須チェックにしないと、ゲートが落ちてもマージできてしまう。
+6. `scripts/reqctl.py` はスキルからコピーして使うため、スキルを更新したら `python3 scripts/reqctl.py version` とスキル側の版（SKILL.md の `metadata.version`）を比べ、違えば差し替える。
 
 ## 既存リポジトリへの導入
 

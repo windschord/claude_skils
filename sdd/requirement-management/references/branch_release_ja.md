@@ -26,7 +26,7 @@
 ### ブランチ保護（`main`）
 
 - PR必須。レビュー承認は、複数人で運用するときだけ必須にする（一人運用では自分のPRを承認できない）。AIの承認は数えない。
-- 必須ステータスチェック: `quality-gates.yml` の `stage1-spec` 〜 `stage4-acceptance`と、`release-please.yml` の `human-review-gate`（リリース用PR以外ではスキップされ、成功扱いになる）。形式検証を使う場合は `stage5-formal` も必須にする（状態遷移・業務ルールのCUEが変わらないPRでは、手順が省略されて成功扱いになる）。
+- 必須ステータスチェック: `quality-gates.yml` の `stage1-spec` 〜 `stage4-acceptance`と、`release-please.yml` を置いた場合はその `human-review-gate`（リリース用PR以外ではスキップされ、成功扱いになる）。`release-please.yml` を置かないリポジトリで `human-review-gate` を必須にすると、一度も報告されずに全PRがマージできなくなるので、必須にしない。形式検証を使う場合は `stage5-formal` も必須にする（状態遷移・業務ルールのCUEが変わらないPRでは、手順が省略されて成功扱いになる）。
 - 最新の `main` を取り込んでいないブランチはマージ不可。
 - force push と削除を禁止する。
 - 会話の未解決コメントが残っているPRはマージ不可。
