@@ -114,10 +114,11 @@ jobs:
           echo "TODO Alloy / TLA+ の検証コマンドに差し替える"
           exit 1
 
-  # 夜間だけ、人の確認記録（期限切れ・要再確認・未確認など）を検査する。必須チェックにはしない。
-  # release-please を置かないリポジトリでは、CIがこれを判定するのはここだけ。落ちたら承認フロー（quality_gates_ja.md）で確認し直す
+  # 夜間と main への push で、人の確認記録（期限切れ・要再確認・未確認など）を検査する。必須チェックにはしない。
+  # release-please を置かないリポジトリでは、CIがこれを判定するのはここだけ。落ちたら承認フロー（quality_gates_ja.md）で確認し直す。
+  # GitHub は公開リポジトリに60日動きがないと夜間実行を止めるため、main への push でも実行する（作業を再開すれば判定される）
   human-review-nightly:
-    if: github.event_name == 'schedule'
+    if: github.event_name == 'schedule' || github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: read
