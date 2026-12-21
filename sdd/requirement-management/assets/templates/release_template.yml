@@ -24,6 +24,11 @@ jobs:
       contents: write
       pull-requests: write
       issues: write # リリース用PRのラベル（autorelease: pending など）を付けるため
+    # 成果物のビルド・添付を後続ジョブで行うときに使う（needs.release-please.outputs.*）。
+    # id: release は判定ステップなので、release-please-action の出力は id: rp から渡す
+    outputs:
+      release_created: ${{ steps.rp.outputs.release_created }}
+      tag_name: ${{ steps.rp.outputs.tag_name }}
     steps:
       # マージ済みで未リリースのリリース用PR（ラベル autorelease: pending）があれば、タグ・リリースを作る直前に
       # 人の確認を判定し直す。リリース用PRのチェックは実行した時点の日付で判定するため、待機中に確認記録が
@@ -49,7 +54,8 @@ jobs:
         with: { python-version: "3.11" }
       - if: steps.release.outputs.gate == 'true'
         run: pip install pyyaml && python3 scripts/reqctl.py human-review --check
-      - uses: googleapis/release-please-action@v4
+      - id: rp
+        uses: googleapis/release-please-action@v4
         with:
           token: ${{ github.token }}
           config-file: release-please-config.json
