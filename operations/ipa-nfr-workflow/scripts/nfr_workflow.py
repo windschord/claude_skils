@@ -75,6 +75,8 @@ CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 SHEET_GRADE = "非機能要求グレード"
 SHEET_EXTRA = "グレード外要求"
 SHEET_GUIDE = "記入ガイド"
+# グレード外要求の再掲行で、当社が備考列に書く対応方針の接頭辞（取り込み時はこの行の備考を無視する）
+REPOST_REMARK_PREFIX = "対応方針: "
 
 
 def now() -> str:
@@ -1053,7 +1055,7 @@ def cmd_export_excel(args) -> None:
         values2 = [
             i, f["classification"] or "", f["feedback"], f["background"] or "",
             f["requested_priority"] or "",
-            f"対応方針: {f['response'] or '検討中'}（{label}）",
+            f"{REPOST_REMARK_PREFIX}{f['response'] or '検討中'}（{label}）",
         ]
         for col, v in enumerate(values2, start=1):
             c = _text_cell(ws2, row, col, v)
@@ -1235,10 +1237,11 @@ def cmd_import_feedback(args) -> None:
                 req_priority = str(
                     row[hmap2.get("希望優先度", 5) - 1].value or ""
                 ).strip() or None
-                # 備考列は顧客の記入欄でもあるため、新規の要求では背景・理由の末尾に残す
-                # （再掲行の備考は当社の対応方針で、要求内容が既存と一致して下で重複スキップされる）
+                # 備考列は顧客の記入欄でもあるため、新規の要求では背景・理由の末尾に残す。
+                # 再掲行の備考は当社が書いた「対応方針: …」なので取り込まない（顧客が再掲行の
+                # 要求内容を書き換えて新規扱いになった場合に、当社の文言が顧客の記入に混ざらないように）
                 remark = str(row[hmap2.get("備考", 6) - 1].value or "").strip()
-                if remark:
+                if remark and not remark.startswith(REPOST_REMARK_PREFIX):
                     background = f"{background}\n（備考）{remark}" if background else f"（備考）{remark}"
                 exists = conn.execute(
                     "SELECT 1 FROM feedback WHERE kind = 'out_of_grade' AND feedback = ?",
