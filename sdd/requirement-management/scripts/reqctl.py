@@ -1220,7 +1220,9 @@ def run_human_review(reg: Registry, check: bool) -> int:
 
 TRACE_ID_RE = re.compile(r"(?<![A-Za-z0-9])REQ[-_](\d{3,})(?!\d)")  # 「REQ-」＋数字と、識別子用の「REQ_」＋数字
 # 実装側から既定で除く（要求IDを書くが実装ではないもの）。policy.trace_exclude（glob）で足せる
-TRACE_DEFAULT_EXCLUDE = ["CHANGELOG.md", ".github", "docs", "scripts/reqctl.py"]
+TRACE_DEFAULT_EXCLUDE = ["CHANGELOG.md", ".github", ".claude", "docs", "scripts/reqctl.py"]
+# 文書（README.md・CLAUDE.md・計画メモなど）は、どこにあっても実装側に数えない
+TRACE_DOC_SUFFIXES = {".md", ".markdown"}
 TRACE_SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", "dist", "build", "generated"}
 
 
@@ -1284,7 +1286,7 @@ def run_trace(reg: Registry, src: list[Path], tests: list[Path],
         sys.stderr.write(f"--src / --tests のパスが存在しません: {', '.join(missing)}\n")
         return 3
     # 実装側から、テスト（--tests）とレジストリ自体（--dir・spec/）と、要求IDを書くが実装ではないもの
-    # （CHANGELOG.md・.github/・docs/・reqctl.py・policy.trace_exclude）を除く。
+    # （CHANGELOG.md・.github/・.claude/・docs/・reqctl.py・Markdown の文書・policy.trace_exclude）を除く。
     # --src が --tests を含む構成（components/ と components/*/test/ など）で、テストのIDが実装として数えられるのを防ぐ。
     # テストが実装と同じファイルにある言語（Rust のインラインテストなど）は policy.trace_inline_tests: true にし、
     # テストのファイルも実装側に数える（その場合、テストだけにIDがあっても実装ありとみなされる）
@@ -1293,7 +1295,8 @@ def run_trace(reg: Registry, src: list[Path], tests: list[Path],
         excluded += list(tests)
     code_refs = {
         rid: kept for rid, files in scan_req_refs(src).items()
-        if (kept := {f for f in files if not _under(Path(f), excluded)})
+        if (kept := {f for f in files
+                     if Path(f).suffix.lower() not in TRACE_DOC_SUFFIXES and not _under(Path(f), excluded)})
     }
     test_refs = scan_req_refs(tests)
     findings = []

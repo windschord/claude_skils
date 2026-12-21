@@ -48,7 +48,7 @@ policy:
   # glob 可（例: trace_tests: ["components/*/test"] や ["**/*_test.go"]）
   trace_src: [src]
   trace_tests: [tests]
-  # 実装側から除くパス（CHANGELOG.md・.github・docs・scripts/reqctl.py は常に除く）
+  # 実装側から除くパス（CHANGELOG.md・.github・.claude・docs・scripts/reqctl.py と Markdown の文書は常に除く）
   trace_exclude: []
   # テストが実装と同じファイルにある言語（Rust のインラインテストなど）は true にし、そのファイルを trace_tests にも書く
   trace_inline_tests: false

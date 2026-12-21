@@ -32,7 +32,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          pending=$(gh pr list --repo "$GITHUB_REPOSITORY" --state merged --label "autorelease: pending" --json number --jq length)
+          # gh pr list --label は検索APIを使い、マージ直後は索引に載っていないことがあるため、一覧APIで数える
+          pending=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=closed&base=main&sort=updated&direction=desc&per_page=50" \
+            --jq '[.[] | select(.merged_at != null and any(.labels[]; .name == "autorelease: pending"))] | length')
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "$pending" -gt 0 ]; then
             echo "gate=true" >> "$GITHUB_OUTPUT"
           fi
