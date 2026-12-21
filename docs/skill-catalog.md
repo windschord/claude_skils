@@ -216,7 +216,7 @@ python3 scripts/reqctl.py generate                          # 生成物の更新
 
 ```bash
 python3 scripts/reqctl.py trace                           # 実装漏れ・テスト漏れ・要求外の参照（対象は policy.trace_src / trace_tests）
-python3 scripts/reqctl.py human-review --check            # 未確認・確認者なし・期限切れ・日付不正・要再確認があれば失敗
+python3 scripts/reqctl.py human-review --check            # 未確認・確認者なし・期限切れ・日付不正・要再確認・確認者不正があれば失敗
 python3 scripts/reqctl.py digest REQ-0001                 # 実機確認の承認時に記録する、確認対象の指紋
 ```
 

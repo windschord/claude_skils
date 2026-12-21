@@ -61,7 +61,7 @@ python3 scripts/reqctl.py impact REQ-0002              # 変更前の影響範�
 python3 scripts/reqctl.py next-id req                  # 次の採番
 python3 scripts/reqctl.py stats                        # 件数サマリ
 python3 scripts/reqctl.py trace                        # コード・テストの要求ID参照を突合（対象は policy.trace_src / trace_tests。--src / --tests で上書き）
-python3 scripts/reqctl.py human-review [--check]       # 人の判断が要る箇所の一覧（--checkで未確認・確認者なし・期限切れ・日付不正・要再確認をexit 1）
+python3 scripts/reqctl.py human-review [--check]       # 人の判断が要る箇所の一覧（--checkで未確認・確認者なし・期限切れ・日付不正・要再確認・確認者不正をexit 1）
 python3 scripts/reqctl.py digest REQ-0001              # 実機・手動確認の承認時に verified_digest へ書く、確認対象の指紋
 python3 scripts/reqctl.py version                      # このスクリプトの版（スキルの metadata.version と比べて差し替えを判断）
 ```
@@ -89,7 +89,9 @@ python3 scripts/reqctl.py version                      # このスクリプト�
 ステップ 1/6: 情報分類（明示された情報／不明な情報を分ける）
 ステップ 2/6: 不明点をユーザーに質問（推測で埋めない）
 ステップ 3/6: 既存要求との衝突を先に調べる（同じ subject/key を持つ要求を impact で確認）
-ステップ 4/6: next-id で採番し、要求とストーリーを正（CUEありは spec/requirements.cue、なしはYAML）に追記。CUEありは cue export で YAML を再生成
+ステップ 4/6: next-id で採番し、要求とストーリーを正（CUEありは spec/requirements.cue、なしはYAML）に追記。CUEありは cue export で YAML を再生成。
+              まだ実装していない要求は status: draft で登録する（active の要求は trace が実装・テストのIDを求めるため、
+              実装前に active にすると以後のPRが段3で落ちる）。その要求を実装し終えるPRで active にする
 ステップ 5/6: validate を実行し、エラーゼロになるまで修正
 ステップ 6/6: generate で generated/ を更新し、差分をユーザーに提示して承認を得る
 ```
@@ -158,7 +160,7 @@ python3 scripts/reqctl.py version                      # このスクリプト�
 | 循環 | E-CYCLE | 依存関係の循環 |
 | カバレッジ | E-NOVERIFY / E-ORPHAN-US / W-ORPHAN-REQ | 検証手段とストーリー被覆 |
 | 実機・受入 | E-METHOD / E-VERIFIER-AI / W-UNCONFIRMED / W-MANUAL-STALE / W-VERIFIER / W-DIGEST-MISSING / W-DIGEST-CHANGED / W-ACCEPT-OBSERVABLE | 種別なし・確認者がAI・未確認・期限切れ・確認者なし・確認対象の記録なし・確認後に対象が変わった・観測条件なし |
-| トレース（`trace`） | E-TRACE-NOIMPL / E-TRACE-NOTEST / E-TRACE-REFNOID / E-TRACE-UNKNOWN / E-TRACE-RETIRED | 実装漏れ・テスト漏れ・登録したテストにIDなし・要求外の参照・廃止済みの参照 |
+| トレース（`trace`） | E-TRACE-NOIMPL / E-TRACE-NOTEST / E-TRACE-REFNOID / E-TRACE-REFMISSING / E-TRACE-UNKNOWN / E-TRACE-RETIRED | 実装漏れ・テスト漏れ・登録したテストにIDなし・登録したテストが見つからない・要求外の参照・廃止済みの参照 |
 | 正本の境界 | E-NONCANONICAL | `policy.canonical_files` 以外のファイルにある要求・ストーリー |
 | 品質 | W-AMBIGUOUS / W-EARS / W-TERM-ALIAS / W-DUP | 曖昧表現・記法・用語ゆれ・重複疑い |
 

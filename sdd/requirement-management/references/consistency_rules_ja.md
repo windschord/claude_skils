@@ -46,12 +46,13 @@
 | `E-CONFLICT-FACT` | 同一 `key` への主張が食い違う、または assert と forbid が衝突 | 値を揃える／`multi_value_keys` に登録する／衝突を宣言する |
 | `E-NOVERIFY` | `active` な要求に `verification` がない | テスト・計測・手動確認のいずれかを定義する |
 | `E-ORPHAN-US` | ストーリーに有効な要求が1件も紐付いていない | 要求側に `stories: [<ID>]` を追加する |
-| `E-TESTMISS` | `--check-tests` 時、テストファイルが存在しない | パスを直すか、テストを実装する |
+| `E-TESTMISS` | `--check-tests` 時、`test`（または `method` のない `acceptance`）が指すテストファイルが存在しない | パスを直すか、テストを実装する |
 | `E-METHOD` | `manual` に `method`（device / manual）がない（`reqctl.py` は `active` の要求のみ検査。CUEスキーマは全ステータスで必須） | 種別（実機か手動か）を書く |
 | `E-VERIFIER-AI` | `verified_by` がAI・botの名前 | 実機・手動の確認は人が行う。人名の誤判定は `policy.human_verifiers` に登録する |
 | `E-TRACE-NOIMPL` | `trace`: 有効な機能要求のIDが `--src` にない | 実装にIDを残す。実装のない要求は `draft` にする |
 | `E-TRACE-NOTEST` | `trace`: `test`（または `method` のない `acceptance`）を持つ要求のIDが `--tests` にない | テストにIDを残す。`active` 以外と `constraint` は検査の対象外なので、それらのテストのID記録は人が確認する |
 | `E-TRACE-REFNOID` | `trace`: `verification` に登録したテストファイル（`--tests` 配下）に、その要求のIDがない | そのテストの直前のコメントかテスト名にIDを書く。別のテストで確かめているなら `verification` を直す |
+| `E-TRACE-REFMISSING` | `trace`: `test`（または `method` のない `acceptance`）の `ref` が、`--tests` の中のファイルとして見つからない | `ref` を `テストファイルのパス::テスト名` にする。テストが `--tests` の外にあるなら `policy.trace_tests` に足す |
 | `E-NONCANONICAL` | `policy.canonical_files` 以外のファイルに要求・ストーリーがある（`validate` / `trace` / `human-review`） | 正本（CUEありは `spec/`）へ移すか、正本で廃止してから旧ファイルを削除する |
 | `E-TRACE-UNKNOWN` | `trace`: レジストリにないIDを参照している | 要求を追加するか、要求外の実装を除く |
 | `E-TRACE-RETIRED` | `trace`: 廃止・置換済みの要求を参照している | 参照を新しい要求に付け替える |

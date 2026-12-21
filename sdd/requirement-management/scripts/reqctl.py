@@ -60,7 +60,10 @@ def needs_human(v: dict) -> bool:
     return v.get("kind") == "manual" or (v.get("kind") == "acceptance" and v.get("method") is not None)
 DEFAULT_MANUAL_STALE_DAYS = 180
 FUTURE_GRACE_DAYS = 1  # CI（UTC）と承認者のタイムゾーンのずれを許す日数
-AI_VERIFIER_RE = re.compile(r"claude|copilot|gpt|gemini|\[bot\]|dependabot|(^|[-_ ])bot($|[-_ ])", re.IGNORECASE)
+AI_VERIFIER_RE = re.compile(
+    r"claude|anthropic|fable|opus|sonnet|haiku|copilot|gpt|openai|codex|gemini|cursor|devin|jules|"
+    r"assistant|ai[-_ ]?agent|\[bot\]|dependabot|(^|[-_ ])bot($|[-_ ])",
+    re.IGNORECASE)
 OPS = {"<", "<=", ">", ">=", "==", "!="}
 
 LIVE_STATUS = {"draft", "active"}  # 生きている要求
@@ -841,10 +844,11 @@ def check_coverage(reg: Registry, check_tests: bool, repo_root: Path) -> list[di
                                "どのユーザーストーリーにも紐付いていない機能要求です"))
         if check_tests:
             for v in r.get("verification") or []:
-                if not isinstance(v, dict) or v.get("kind") != "test":
+                if not isinstance(v, dict) or not (
+                        v.get("kind") == "test" or (v.get("kind") == "acceptance" and not needs_human(v))):
                     continue
                 ref = str(v.get("ref") or "")
-                path = repo_root / ref.split("::", 1)[0]
+                path = repo_root / ref.split("::", 1)[0].strip()
                 if not path.exists():
                     out.append(finding(LEVEL_ERROR, "E-TESTMISS", rid,
                                        f"verification が指すテストファイルが存在しません: {ref}"))
@@ -1131,6 +1135,14 @@ def collect_human_items(reg: Registry, today: datetime.date | None = None) -> li
             if not needs_human(v):
                 continue
             how = f"{kind}({ref}, {v.get('method') or '種別未記入'})"
+            method = v.get("method")
+            if method is not None and method not in VERIFY_METHODS:
+                items.append(("確認者不正", rid, f"{how} method が device / manual ではない"))
+                continue
+            vb = v.get("verified_by")
+            if vb and str(vb) not in set(reg.policy.get("human_verifiers") or []) and AI_VERIFIER_RE.search(str(vb)):
+                items.append(("確認者不正", rid, f"{how} verified_by が人ではない: {vb}"))
+                continue
             last = v.get("last_verified")
             if not last:
                 items.append(("未確認", rid, f"{how} 未確認"))
@@ -1172,10 +1184,10 @@ def gen_human_review(reg: Registry, today: datetime.date | None = None) -> str:
 
 
 def run_human_review(reg: Registry, check: bool) -> int:
-    """期限切れを含めた一覧を表示する。--check で未確認・確認者なし・期限切れ・日付不正・要再確認があれば exit 1."""
+    """期限切れを含めた一覧を表示する。--check で未確認・確認者なし・期限切れ・日付不正・要再確認・確認者不正があれば exit 1."""
     items = collect_human_items(reg, datetime.date.today())
     print(gen_human_review(reg, datetime.date.today()), end="")
-    blocking = {"未確認", "確認者なし", "期限切れ", "日付不正", "要再確認"}
+    blocking = {"未確認", "確認者なし", "期限切れ", "日付不正", "要再確認", "確認者不正"}
     return 1 if check and any(c in blocking for c, _, _ in items) else 0
 
 
@@ -1250,6 +1262,9 @@ def run_trace(reg: Registry, src: list[Path], tests: list[Path]) -> int:
                 continue
             path = _ref_file(v.get("ref"))
             if path is None or not _under(path, tests):
+                findings.append(finding(LEVEL_ERROR, "E-TRACE-REFMISSING", rid,
+                                        f"verification のテスト {v.get('ref')} が、--tests の中のファイルとして見つかりません",
+                                        "ref を `テストファイルのパス::テスト名` にする。テストが --tests の外にあるなら policy.trace_tests に足す"))
                 continue
             if rid not in scan_req_refs([path]):
                 findings.append(finding(LEVEL_ERROR, "E-TRACE-REFNOID", rid,
@@ -1383,7 +1398,7 @@ def main(argv=None) -> int:
                       help="テストディレクトリ（既定: policy.trace_tests、なければ tests）")
 
     p_hr = sub.add_parser("human-review", help="人の判断が要る箇所を一覧化する")
-    p_hr.add_argument("--check", action="store_true", help="未確認・確認者なし・期限切れ・日付不正・要再確認があれば exit 1（人の承認ゲート用）")
+    p_hr.add_argument("--check", action="store_true", help="未確認・確認者なし・期限切れ・日付不正・要再確認・確認者不正があれば exit 1（人の承認ゲート用）")
 
     p_dg = sub.add_parser("digest", help="人が確認する検証手段ごとの確認対象の指紋を出力する")
     p_dg.add_argument("id", help="REQ-XXXX")
