@@ -125,7 +125,7 @@ CREATE TABLE IF NOT EXISTS feedback (
     item_id            TEXT REFERENCES nfr_items(item_id), -- 対象項目（out_of_gradeは原則NULL）
     classification     TEXT,                               -- 顧客記入の分類（out_of_gradeのみ）
     feedback           TEXT NOT NULL,                      -- 指摘・要求内容
-    background         TEXT,                               -- 背景・理由（out_of_gradeのみ）
+    background         TEXT,                               -- 背景・理由（out_of_gradeのみ。シートの備考は「（備考）」を付けて末尾に足す）
     requested_priority TEXT,                               -- 顧客の希望優先度（out_of_gradeのみ）
     judgement          TEXT,                               -- 指摘時の顧客判定（itemのみ）
     response           TEXT,                               -- 対応方針（ユーザー承認後に記録）

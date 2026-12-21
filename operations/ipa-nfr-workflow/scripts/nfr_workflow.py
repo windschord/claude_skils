@@ -725,6 +725,7 @@ def cmd_hearing_sheet(args) -> None:
         lines.append("")
     output = "\n".join(lines)
     if args.output:
+        Path(args.output).parent.mkdir(parents=True, exist_ok=True)
         Path(args.output).write_text(output, encoding="utf-8")
         print(f"ヒアリングシートを出力しました: {args.output}（{len(rows)}項目）")
     else:
@@ -1108,6 +1109,7 @@ def cmd_export_excel(args) -> None:
             ca.font = priority_font[a]
             ca.alignment = Alignment(horizontal="center")
 
+    Path(args.output).parent.mkdir(parents=True, exist_ok=True)
     wb.save(args.output)
     high = sum(1 for r in rows if r["priority"] == "高")
     print(f"Excel出力完了: {args.output}")
@@ -1233,6 +1235,11 @@ def cmd_import_feedback(args) -> None:
                 req_priority = str(
                     row[hmap2.get("希望優先度", 5) - 1].value or ""
                 ).strip() or None
+                # 備考列は顧客の記入欄でもあるため、新規の要求では背景・理由の末尾に残す
+                # （再掲行の備考は当社の対応方針で、要求内容が既存と一致して下で重複スキップされる）
+                remark = str(row[hmap2.get("備考", 6) - 1].value or "").strip()
+                if remark:
+                    background = f"{background}\n（備考）{remark}" if background else f"（備考）{remark}"
                 exists = conn.execute(
                     "SELECT 1 FROM feedback WHERE kind = 'out_of_grade' AND feedback = ?",
                     (content,),
@@ -1593,6 +1600,7 @@ def cmd_generate_design(args) -> None:
         if item_id not in referenced and (row["duplicate_of"] or "") not in referenced
     ]
 
+    Path(args.output).parent.mkdir(parents=True, exist_ok=True)
     Path(args.output).write_text(text, encoding="utf-8")
     registered = sum(1 for r in items.values() if (r["value"] or r["level"]))
     print(f"運用設計書を生成しました: {args.output}")
@@ -1834,6 +1842,7 @@ def cmd_export_word(args) -> None:
             for ci, v in enumerate(vals):
                 table.cell(ri, ci).text = v
 
+    Path(args.output).parent.mkdir(parents=True, exist_ok=True)
     doc.save(args.output)
     open_fb = sum(1 for f in feedback if f["status"] == "open")
     print(f"Word出力完了: {args.output}")
