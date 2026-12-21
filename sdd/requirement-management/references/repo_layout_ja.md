@@ -9,8 +9,8 @@
 │   ├── requirements.cue       #   要求・ストーリー（1ファイル。リストが重複定義にならないため）
 │   ├── model/                 #   状態遷移・業務ルールのCUE（変更で段5が動く）
 │   └── formal/                #   Alloy / TLA+
-├── src/                       # 実装。要求IDをコメント・識別子（`REQ-0012` または `REQ_0012`）で残す
-├── tests/
+├── src/                       # 実装。要求IDをコメント・識別子（`REQ-0012` または `REQ_0012`）で残す（空のうちは .gitkeep を置く）
+├── tests/                     # 空のうちは .gitkeep を置く（git は空フォルダを記録しないため）
 │   ├── unit/                  #   単体テスト
 │   ├── acceptance/            #   実起動の受入テスト（features/ は生成物）
 │   └── contract/              #   契約テスト（OpenAPI から生成）

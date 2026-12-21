@@ -1281,10 +1281,23 @@ def run_trace(reg: Registry, src: list[Path], tests: list[Path],
     IDの有無は見ない）。テスト側は、--tests のどこかにIDがあることに加えて、verification に登録した
     テストファイル（--tests 配下のもの）にそのIDがあることも確かめる。
     """
-    missing = [str(p) for p in src + tests if not p.exists()]
-    if missing:
-        sys.stderr.write(f"--src / --tests のパスが存在しません: {', '.join(missing)}\n")
+    missing = [str(p) for p in src if not p.exists()]
+    if not src or missing:
+        sys.stderr.write(f"--src（または policy.trace_src）のパスが存在しません: {', '.join(missing) or '当てはまるパスなし'}\n")
         return 3
+    # テスト側は、自動テスト（test、または method のない acceptance）で検証する有効な要求があるときだけ必須にする。
+    # 人の確認だけで検証するリポジトリや、要求（draft）だけを先に入れた最初のPRでは、テスト用フォルダがまだ無くてよい
+    # （git は空フォルダを記録しないので、手元で作った空の tests/ はCIのチェックアウトに無い）
+    needs_tests = any(
+        r.get("status") == "active" and r.get("type") != "constraint" and any(
+            isinstance(v, dict) and (v.get("kind") == "test" or (v.get("kind") == "acceptance" and not needs_human(v)))
+            for v in r.get("verification") or [])
+        for r in reg.requirements.values())
+    missing_tests = [str(p) for p in tests if not p.exists()]
+    if needs_tests and (not tests or missing_tests):
+        sys.stderr.write(f"--tests（または policy.trace_tests）のパスが存在しません: {', '.join(missing_tests) or '当てはまるパスなし'}\n")
+        return 3
+    tests = [p for p in tests if p.exists()]
     # 実装側から、テスト（--tests）とレジストリ自体（--dir・spec/）と、要求IDを書くが実装ではないもの
     # （CHANGELOG.md・.github/・.claude/・docs/・reqctl.py・Markdown の文書・policy.trace_exclude）を除く。
     # --src が --tests を含む構成（components/ と components/*/test/ など）で、テストのIDが実装として数えられるのを防ぐ。
@@ -1304,7 +1317,9 @@ def run_trace(reg: Registry, src: list[Path], tests: list[Path],
         if r.get("status") != "active" or r.get("type") == "constraint":
             continue
         if rid not in code_refs and r.get("type") == "functional":
-            findings.append(finding(LEVEL_ERROR, "E-TRACE-NOIMPL", rid, "実装側（--src）にこの要求IDの参照がありません（実装漏れの疑い）"))
+            findings.append(finding(LEVEL_ERROR, "E-TRACE-NOIMPL", rid, "実装側（--src）にこの要求IDの参照がありません（実装漏れの疑い）",
+                                    "実装にIDを残す。実装のない要求は draft にする。CIのワークフローや文書で満たす要求は、"
+                                    "実装側の検査から外れるので type を quality か constraint にする"))
         if rid not in test_refs and any(
                 isinstance(v, dict) and (v.get("kind") == "test" or (v.get("kind") == "acceptance" and not needs_human(v)))
                 for v in r.get("verification") or []):
@@ -1516,9 +1531,6 @@ def main(argv=None) -> int:
         src = expand_paths(args.src or reg.policy.get("trace_src") or ["src"])
         tests = expand_paths(args.tests or reg.policy.get("trace_tests") or ["tests"])
         exclude = expand_paths(TRACE_DEFAULT_EXCLUDE + list(reg.policy.get("trace_exclude") or []))
-        if not src or not tests:
-            sys.stderr.write("--src / --tests（または policy.trace_src / trace_tests）に当てはまるパスがありません\n")
-            return 3
         return run_trace(reg, src, tests, exclude, bool(reg.policy.get("trace_inline_tests", False)))
 
     if args.command == "digest":

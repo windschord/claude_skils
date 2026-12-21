@@ -115,7 +115,7 @@
 | `manual_stale_days` | `180` | 人が確認する検証の `last_verified` からこの日数を超えると期限切れ警告 |
 | `human_verifiers` | `[]` | `E-VERIFIER-AI` の判定から外す人名（AI・botに見える名前の人用） |
 | `trace_src` | `[src]` | `trace` で `--src` を省いたときに要求IDを探す実装フォルダ（glob 可） |
-| `trace_tests` | `[tests]` | `trace` で `--tests` を省いたときに要求IDを探すテストフォルダ・ファイル（glob 可。`*_test.go` など） |
+| `trace_tests` | `[tests]` | `trace` で `--tests` を省いたときに要求IDを探すテストフォルダ・ファイル（glob 可。`**/*_test.go` など） |
 | `trace_exclude` | `[]` | `trace` で実装側から除くパス（glob 可）。`CHANGELOG.md`・`.github`・`.claude`・`docs`・`scripts/reqctl.py` と Markdown の文書（`*.md`。`README.md`・`CLAUDE.md` など）は常に除く |
 | `trace_inline_tests` | `false` | テストが実装と同じファイルにある言語（Rust など）で `true` にする。`trace_tests` のファイルも実装側に数える |
 | `canonical_files` | `[]`（検査しない） | 要求・ストーリーを置いてよいファイル（レジストリのルートからの相対パス）。CUEを正にするなら `[requirements.yaml]`。ほかのファイルにあると `E-NONCANONICAL` |

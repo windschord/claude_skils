@@ -49,7 +49,7 @@
 | `E-TESTMISS` | `--check-tests` 時、`test`（または `method` のない `acceptance`）が指すテストファイルが存在しない | パスを直すか、テストを実装する |
 | `E-METHOD` | `manual` に `method`（device / manual）がない（`reqctl.py` は `active` の要求のみ検査。CUEスキーマは全ステータスで必須） | 種別（実機か手動か）を書く |
 | `E-VERIFIER-AI` | `verified_by` がAI・botの名前 | 実機・手動の確認は人が行う。人名の誤判定は `policy.human_verifiers` に登録する |
-| `E-TRACE-NOIMPL` | `trace`: 有効な機能要求のIDが `--src` にない | 実装にIDを残す。実装のない要求は `draft` にする |
+| `E-TRACE-NOIMPL` | `trace`: 有効な機能要求のIDが `--src` にない | 実装にIDを残す。実装のない要求は `draft` にする。CIのワークフロー（`.github/`）や文書で満たす要求は実装側の検査から外れるので、`type` を `quality` か `constraint` にする |
 | `E-TRACE-NOTEST` | `trace`: `test`（または `method` のない `acceptance`）を持つ要求のIDが `--tests` にない | テストにIDを残す。`active` 以外と `constraint` は検査の対象外なので、それらのテストのID記録は人が確認する |
 | `E-TRACE-REFNOID` | `trace`: `verification` に登録したテストファイル（`--tests` 配下）に、その要求のIDがない | そのテストの直前のコメントかテスト名にIDを書く。別のテストで確かめているなら `verification` を直す |
 | `E-TRACE-REFMISSING` | `trace`: `test`（または `method` のない `acceptance`）の `ref` が、`--tests` の中のファイルとして見つからない | `ref` を `テストファイルのパス::テスト名` にする。テストが `--tests` の外にあるなら `policy.trace_tests` に足す |
