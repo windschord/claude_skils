@@ -183,16 +183,29 @@ def _is_nfr_package(f: Path) -> bool:
         return False
 
 
+def _repo_boundary(folder: Path):
+    """folder 自身から上へたどり、最初に cue.mod か .git のあるフォルダを返す（なければ None）。"""
+    for d in (folder, *folder.parents):
+        if (d / "cue.mod").exists() or (d / ".git").exists():
+            return d
+    return None
+
+
 def _nfr_packages_around(folder: Path) -> list:
-    """folder の親方向（リポジトリのルートまで）と子方向にある package nfr のファイルを返す。"""
+    """folder の親方向（リポジトリ内のみ）と子方向にある package nfr のファイルを返す。
+
+    親パッケージが子に合成されるのは cue.mod のあるモジュール内だけなので、親方向は
+    cue.mod か .git のあるフォルダ（境界）までを見る。境界がなければ親方向は見ない。
+    """
     found = []
     folder = folder.resolve()
-    # 親方向: .git または cue.mod のあるフォルダ（を含む）まで
-    for parent in folder.parents:
-        found += [str(f) for f in parent.glob("*.cue")
-                  if not f.name.startswith(".") and _is_nfr_package(f)]
-        if (parent / ".git").exists() or (parent / "cue.mod").exists():
-            break
+    boundary = _repo_boundary(folder)
+    if boundary is not None and boundary != folder:
+        for parent in folder.parents:
+            found += [str(f) for f in parent.glob("*.cue")
+                      if not f.name.startswith(".") and _is_nfr_package(f)]
+            if parent == boundary:
+                break
     # 子方向
     if folder.exists():
         found += [str(f) for f in folder.rglob("*.cue")
@@ -365,8 +378,7 @@ def load_data(data_path: str) -> sqlite3.Connection:
     fmt = doc.get("format_version")
     if type(fmt) is not int or fmt != 1:
         die(
-            f"未対応のformat_versionです: {fmt!r}（本スクリプトは format_version: 1 のみ対応。"
-            "欠落している場合は追記してください）"
+            f"未対応のformat_versionです: {fmt!r}（本スクリプトは format_version: 1 のみ対応）"
         )
 
     project = doc.get("project") or {}
@@ -399,6 +411,17 @@ def load_data(data_path: str) -> sqlite3.Connection:
         )
     if not isinstance(selections, dict):
         die("データ形式が不正です（selectionsはマッピングで記述してください）")
+    known = {r["item_id"] for r in conn.execute("SELECT item_id FROM nfr_items")}
+    unknown_ids = sorted(k for k in selections if k not in known)
+    unknown_ids += sorted({
+        f.get("item_id") for f in (doc.get("feedback") or [])
+        if isinstance(f, dict) and f.get("item_id") and f.get("item_id") not in known
+    })
+    if unknown_ids:
+        die(
+            f"項目マスタに存在しない項目IDがあります: {', '.join(unknown_ids)}（{data_path}）。"
+            "IPA非機能要求グレードの4階層ID（例: A.2.1.1）を確認してください"
+        )
     for item_id, s in selections.items():
         s = s or {}
         try:

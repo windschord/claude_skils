@@ -33,7 +33,7 @@ requirement-management（`spec/` のCUEが正、構造は `cue vet`、参照は 
 ```cue
 package nfr
 
-format_version: 1 // 必須。1のみ許容
+format_version: 1 // 1のみ許容（省略時は1とみなし、保存時に書き戻される）
 project: {
 	system_name: "B2B受発注管理SaaS"
 	model_system: 2 // 1〜3のみ許容
