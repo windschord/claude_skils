@@ -101,8 +101,8 @@ OKとして扱うのは、承認者本人がClaudeに直接書いた発言だけ
 1. `assets/templates/ci_quality_gates_template.yml` を `.github/workflows/quality-gates.yml` に置き、段4・段5のコマンドをプロジェクトのものに差し替える。
 2. `assets/templates/pull_request_template_ja.md` を `.github/PULL_REQUEST_TEMPLATE.md` に置く。
 3. `assets/templates/issue_*_ja.yml` を `.github/ISSUE_TEMPLATE/` に置く。
-4. （任意）release-please でリリースを管理するなら、`assets/templates/release_template.yml` を `.github/workflows/release-please.yml` に置き、`release_please_*.json` を置く（手順は `branch_release_ja.md`）。置かないときは、`human-review-gate` を必須チェックにしない。
-5. CI基盤はGitHub Actionsのみを対象とする。ブランチ保護で各ジョブを必須チェックにする（手順は `branch_release_ja.md`）。必須チェックにしないと、ゲートが落ちてもマージできてしまう。
+4. （任意）release-please でリリースを管理するなら、`assets/templates/release_template.yml` を `.github/workflows/release-please.yml` に置き、`release_please_*.json` を置く（手順は `branch_release_ja.md`）。置かないときは、`human-review-gate` を必須チェックにしない。その場合、確認記録の期限切れ・要再確認をCIで判定するのは、品質ゲートの夜間実行の `human-review-nightly` だけになる（必須チェックにはしない）。
+5. CI基盤はGitHub Actionsのみを対象とする。ブランチ保護で `stage1`〜`stage5` の各ジョブを必須チェックにする（`human-review-nightly` は除く。手順は `branch_release_ja.md`）。必須チェックにしないと、ゲートが落ちてもマージできてしまう。
 6. `scripts/reqctl.py` はスキルからコピーして使うため、スキルを更新したら `python3 scripts/reqctl.py version` とスキル側の版（SKILL.md の `metadata.version`）を比べ、違えば差し替える。
 
 ## 既存リポジトリへの導入
@@ -114,6 +114,8 @@ OKとして扱うのは、承認者本人がClaudeに直接書いた発言だけ
 3. **要求IDを付ける**: 実装している関数の直前と、`verification` に登録したテストの直前に、コメントで要求IDを書く（`/* REQ-0005: … */` など）。コメントの言語はリポジトリの既存コメントに合わせる。`constraint` は段3の対象外。人の確認だけの要求はテスト側のIDは要らないが、`functional` なら実装側のIDは要る。
 4. **理由の日付を入れる**: `rationale.decided_at` が空だと全件に `W-RATIONALE-DATE` が出る。いつ決めたかが分かるもの（READMEの履歴など）はその日、分からないものは登録した日を書き、`rationale.source` に出典を書く。
 5. **段3を通してから必須にする**: `trace` がエラー0になってから、ブランチ保護で必須チェックにする。一度に付けきれないときは、段3を必須チェックから外したまま、残りを Issue で追う（要求IDを付け終えたら必須に戻す）。
+
+release-please を入れるときは、`release-type` を言語に合わせ、既存のタグがあれば `.release-please-manifest.json` を最新のリリース版に書き換える（`branch_release_ja.md` の手順1）。
 
 段4に実起動の受入テストがない案件（組み込みなど）は、既存のテスト（ホストテストなど）の実行に差し替え、実機でしか確かめられない合格条件は `kind: acceptance` ＋ `method: device` で人の確認に回す。既存のCIで同じテストを実行しているなら、二重実行になる点に注意する。
 

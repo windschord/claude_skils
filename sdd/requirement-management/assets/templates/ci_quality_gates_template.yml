@@ -113,3 +113,17 @@ jobs:
         run: |
           echo "TODO Alloy / TLA+ の検証コマンドに差し替える"
           exit 1
+
+  # 夜間だけ、人の確認記録（期限切れ・要再確認・未確認など）を検査する。必須チェックにはしない。
+  # release-please を置かないリポジトリでは、CIがこれを判定するのはここだけ。落ちたら承認フロー（quality_gates_ja.md）で確認し直す
+  human-review-nightly:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - run: pip install pyyaml
+      - run: python3 scripts/reqctl.py human-review --check
