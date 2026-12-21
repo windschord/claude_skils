@@ -47,7 +47,7 @@
 
 `trace` が検出できるのは、IDが書かれていない実装・テスト、存在しないIDへの参照、`verification` に登録したテストファイルにIDがないこと（`E-TRACE-REFNOID`）、登録したテストが `--tests` の中に見つからないこと（`E-TRACE-REFMISSING`）までです。
 
-検査の単位は要求IDです。`--src` のどこかに一度でもIDがあれば、その要求は実装ありとみなします（`--tests` の中のファイル、レジストリ・`spec/`、要求IDを書くが実装ではないもの（`CHANGELOG.md`・`.github/`・`.claude/`・`docs/`・`scripts/reqctl.py`、`README.md`・`CLAUDE.md` などの Markdown 文書、`policy.trace_exclude`）は実装側から除きます）。
+検査の単位は要求IDです。`--src` のどこかに一度でもIDがあれば、その要求は実装ありとみなします。ただし、`--tests` の中のファイルとレジストリ・`spec/` は実装側から除きます。要求IDを書くが実装ではないもの（`CHANGELOG.md`・`.github/`・`.claude/`・`docs/`・`scripts/reqctl.py`、`README.md`・`CLAUDE.md` などの Markdown 文書、`policy.trace_exclude`）も除きます。
 
 `trace_src` / `trace_tests` には glob が使えます（`components/*/test`、`**/*_test.go` など。`*_test.go` だとリポジトリ直下しか当てはまりません）。`trace_src` のパスが無いと `trace` は止まります。`trace_tests` のパスは、自動テスト（`test`、または `method` のない `acceptance`）で検証する有効な要求があるときだけ必須です。git は空フォルダを記録しないので、空の `src/` や `tests/` を置くときは `.gitkeep` を入れます（入れないと、手元では通ってもCIで止まります）。テストが実装と同じファイルにある言語（Rust のインラインテストなど）は、そのファイルを `trace_tests` にも書き、`policy.trace_inline_tests: true` にします。このときテストのファイルも実装側に数えるため、テストだけにIDがあっても実装ありとみなされます（実装側の漏れは、PRレビューで確かめる）。同じ要求を実装する複数のファイルや関数の、それぞれにIDがあることは保証しません。テスト側は、`verification` に登録したテストファイル（`--tests` 配下のもの）にIDがあることまで確かめますが、そのテストが要求を正しく確かめているかは見ません。
 
