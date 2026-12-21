@@ -172,6 +172,15 @@ def _master_ids(master: Path) -> list:
         return [r.get("item_id") for r in csv.DictReader(f)]
 
 
+def _check_master_columns(master: Path) -> None:
+    """項目マスタCSVに必須の列があるか確かめる（BOM付きCSVにも対応）。"""
+    with master.open(encoding="utf-8-sig", newline="") as f:
+        fields = csv.DictReader(f).fieldnames or []
+    missing = [c for c in MASTER_REQUIRED_COLUMNS if c not in fields]
+    if missing:
+        die(f"項目マスタに必須の列がありません（{', '.join(missing)}）: {master}")
+
+
 def _check_custom_master(master: Path) -> None:
     """カスタム項目マスタが同梱マスタと同じ項目IDの集合を持つか確かめる。
 
@@ -180,6 +189,7 @@ def _check_custom_master(master: Path) -> None:
     """
     if not master.exists():
         die(f"項目マスタが見つかりません: {master}")
+    _check_master_columns(master)
     ids = _master_ids(master)
     base = _master_ids(DEFAULT_MASTER)
     if len(ids) != len(set(ids)):
@@ -520,6 +530,8 @@ def cmd_init(args) -> None:
         die(f"データファイルが既に存在します: {args.data}（上書きする場合は --force を指定）")
     if not (args.project or "").strip():
         die("--project（対象システム名）を指定してください")
+    if CONTROL_CHARS.search(args.project):
+        die("--project に制御文字が含まれています（Excel・Wordに出力できないため削除してください）")
     if data.resolve().parent.name == "spec":
         die(
             "spec/ 直下には置けません（requirement-management の要求 package spec と衝突するため）。"
@@ -728,6 +740,11 @@ def _text_cell(ws, row: int, col: int, value):
     return c
 
 
+def _is_unregistered(level, value) -> bool:
+    """選択レベル・値がどちらも空（空白のみを含む）なら未登録とみなす（generate-design と同じ基準）。"""
+    return not (str(level or "").strip() or str(value or "").strip())
+
+
 def _validate_register_input(selections: list) -> None:
     """register 入力の各要素を保存前に検査し、違反を項目ID付きで報告する。"""
     errors = []
@@ -751,6 +768,11 @@ def _validate_register_input(selections: list) -> None:
                 errors.append(
                     f"{label}: {key} に制御文字が含まれています（Excel・Wordに出力できないため削除してください）"
                 )
+        if _is_unregistered(level, s.get("value")):
+            errors.append(
+                f"{label}: level と value がどちらも空です"
+                "（未定のまま登録する場合は value に「[要確認]」などを書いてください）"
+            )
     if errors:
         die("入力JSONに不正な値があります（データファイルは変更していません）:\n  " + "\n  ".join(errors))
 
@@ -1247,7 +1269,7 @@ def cmd_dump(args) -> None:
             for i in subset:
                 print(
                     f"| {i['item_id']} | {_md_cell(i['item_name'])} |"
-                    f" {_md_cell(i['level']) or '未登録'} |"
+                    f" {'未登録' if _is_unregistered(i['level'], i['value']) else (_md_cell(i['level']) or '—')} |"
                     f" {_md_cell(i['value'])} | {_md_cell(i['note'])} |"
                     f" {i['customer_judgement'] or '未確認'} |"
                 )
@@ -1711,7 +1733,8 @@ def cmd_export_word(args) -> None:
             cell.paragraphs[0].runs[0].bold = True
         for ri, it in enumerate(subset, start=1):
             vals = [
-                it["item_id"], it["item_name"], it["level"] or "[要確認: 未登録]",
+                it["item_id"], it["item_name"],
+                "[要確認: 未登録]" if _is_unregistered(it["level"], it["value"]) else (it["level"] or "—"),
                 it["value"] or "", it["note"] or "", it["customer_judgement"] or "未確認",
             ]
             for ci, v in enumerate(vals):

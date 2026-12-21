@@ -11,7 +11,7 @@ requirement-management（`spec/` のCUEが正、構造は `cue vet`、参照は 
 
 | 段 | 仕組み | 検証内容 | 定義 |
 |----|--------|----------|------|
-| 1 | `cue export <nfr.cue> scripts/nfr_schema.cue` | 型・列挙・形式（モデルシステム1〜3、顧客判定・状態の許容値、レベル L0-L5、項目ID形式、未定義フィールドの拒否、同一キーへの矛盾した値） | `scripts/nfr_schema.cue` |
+| 1 | `cue export <nfr.cue> scripts/nfr_schema.cue` | 型・列挙・形式（モデルシステム1〜3、顧客判定・状態の許容値、レベル L0-L5、項目ID形式、自由記述の制御文字、未定義フィールドの拒否、同一キーへの矛盾した値） | `scripts/nfr_schema.cue` |
 | 2 | インメモリSQLite（`:memory:`）へ全行INSERT | 項目マスタとの照合（FK）・一意性（PK）・NOT NULL | `scripts/nfr_schema.sql` |
 
 - **SQLiteはディスクに保存されない**。データの変更（手編集含む）は次のコマンド実行時に必ず両方の検証を受ける
@@ -169,6 +169,7 @@ CREATE TABLE IF NOT EXISTS feedback (
 - `item_id`: 必須。マスタに存在しないIDはスキップされ、警告が表示される
 - `level`: L0-L5のレベル値がある項目のみ。ない場合は空文字またはnull
 - `value`: 具体値。未定の場合でも登録する場合は「[要確認]」等を記載
+- `level` と `value` がどちらも空（空白のみを含む）の要素はエラーになる。`value` と `note` にタブ・改行以外の制御文字は使えない（Excel・Wordに出力できないため）
 - `note`: 設計根拠・補足。省略可
 - トップレベルが配列のJSON（`[{...}, ...]`）も受け付ける
 - 同一item_idを再登録すると上書き（UPSERT）される。顧客判定（customer_judgement）は、`level` と `value` が変わらない限り保持される。**`level` または `value` が変わった項目は「未確認」へ戻る**（顧客が承認したのは変更前の値であるため。`note` のみの変更では戻らない）

@@ -15,9 +15,11 @@ package nfr
 #DateTime: =~"^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$" // JST
 #ItemID:   =~"^[A-F]\\.[0-9]+\\.[0-9]+\\.[0-9]+$"                     // IPA 4階層ID（例: A.2.1.1）
 #Priority: "高" | "中" | "低"
+// 自由記述の文字列。Excel・Wordに出力できない制御文字（タブ・改行・復帰を除く）を拒否する
+#Text: string & !~"[\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f]"
 
 #Project: {
-	system_name:  string & !=""
+	system_name:  #Text & !=""
 	model_system: 1 | 2 | 3 // IPAモデルシステム分類
 	master_file?: string | null // カスタム項目マスタCSVのパス（既定マスタ使用時は null）
 	created_at?:  #DateTime
@@ -28,8 +30,8 @@ package nfr
 	item_name?: string | null   // 参考表示（保存のたびにマスタから自動付記。編集しても無視される）
 	priority?:  #Priority | null // 同上
 	level?:     "" | =~"^L[0-5]$" | null
-	value?:     string | null
-	note?:      string | null
+	value?:     #Text | null
+	note?:      #Text | null
 	customer_judgement?: "未確認" | "承認" | "要修正" | "要協議"
 	updated_at?:         #DateTime
 }
@@ -39,12 +41,12 @@ package nfr
 	kind:                "item" | "out_of_grade"
 	item_id?:            #ItemID | null
 	item_name?:          string | null // 参考表示
-	classification?:     string | null
-	feedback:            string & !=""
-	background?:         string | null
-	requested_priority?: string | null
-	judgement?:          string | null
-	response?:           string | null
+	classification?:     #Text | null
+	feedback:            #Text & !=""
+	background?:         #Text | null
+	requested_priority?: #Text | null
+	judgement?:          #Text | null
+	response?:           #Text | null
 	status?:             "open" | "accepted" | "rejected" | "reflected"
 	imported_at?:        #DateTime
 	// グレード項目への指摘は対象項目が必須
