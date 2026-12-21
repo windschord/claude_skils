@@ -4,22 +4,20 @@
 #       トークンは GITHUB_TOKEN を使う（合鍵の管理をしないため）。リポジトリ設定の
 #       Settings > Actions > General > Workflow permissions で「Allow GitHub Actions to create and approve pull requests」を有効にする。
 #       GITHUB_TOKEN で作った・更新したリリース用PRでは、他のワークフロー（品質ゲート・ビルドやテスト・human-review-gate）が
-#       自動では動かない。リリース用PRをマージする直前に、そのブランチで必須チェックを出すワークフローと、このワークフローを
-#       手動実行する（手順は references/branch_release_ja.md の手順3）。
+#       自動では動かない。リリース用PRをマージする直前に、人の操作でリリース用PRを閉じて開き直す（遅れていれば main を取り込む）と、
+#       pull_request の CI が動く（手順は references/branch_release_ja.md の手順3）。workflow_dispatch のチェックは必須チェックとして
+#       数えられないので、その代わりにはならない。
 name: release-please
 
 on:
   push:
     branches: [main]
   pull_request:
-  # 手動実行。main で実行すると、期限切れなどで止まったリリースを判定し直す（確認記録を main に入れた push でも再判定される）。
-  # リリース用PRのブランチで実行すると、human-review-gate だけが動く（GITHUB_TOKEN のPRでは自動で動かないため）
-  workflow_dispatch:
+  workflow_dispatch: # 期限切れなどでリリースが止まったとき、手で再実行する（確認記録を main に入れた push でも再判定される）
 
 jobs:
   release-please:
-    # タグ・リリースを作る実行は main からだけ（別ブランチのレジストリで判定して main にリリースを作るのを防ぐ）。
-    # リリース用PRのブランチで手動実行したときは、このジョブは動かず human-review-gate だけが動く
+    # 手動実行は main からだけ（別ブランチのレジストリで判定して main にリリースを作るのを防ぐ）
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
@@ -62,11 +60,9 @@ jobs:
           skip-github-release: ${{ steps.release.outputs.gate != 'true' }}
 
   # リリース用PRで、人の確認が済んでいることを必須にする（このジョブを必須チェックにする）。GITHUB_TOKEN で作った
-  # リリース用PRでは pull_request で動かないので、リリース用PRのブランチでこのワークフローを手動実行して動かす
+  # リリース用PRでは自動で動かないので、人の操作で閉じて開き直したとき（または main を取り込んだとき）に動く
   human-review-gate:
-    if: >-
-      (github.event_name == 'pull_request' && startsWith(github.head_ref, 'release-please--')) ||
-      (github.event_name == 'workflow_dispatch' && startsWith(github.ref_name, 'release-please--'))
+    if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'release-please--')
     runs-on: ubuntu-latest
     permissions:
       contents: read
