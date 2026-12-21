@@ -7,6 +7,7 @@ package nfr
 //   - nfr_workflow.py の全コマンドが読み込み時に `cue export` で適用する
 //   - init がデータファイルと同じフォルダへ複製する（spec/nfr/ に置けば
 //     requirement-management の品質ゲート段1 `cue vet -c ./spec/...` でも検査される）
+// 1フォルダに置けるデータファイルは1つ（同じフォルダの .cue は同じパッケージとして合成されるため）。
 // 役割分担: 値の型・列挙・形式は本スキーマ（cue vet）、項目マスタとの照合・
 // 一意性・業務ルールは nfr_workflow.py（nfr_schema.sql のインメモリSQLiteと check）。
 // =============================================================
@@ -52,12 +53,11 @@ package nfr
 	}
 }
 
-// データ全体（定義なので閉じた構造。未定義のフィールドや項目ID形式でないキーは拒否される）
-#NFR: {
-	format_version: 1
-	project:        #Project
-	selections: [#ItemID]: #Selection
-	feedback: [...#Feedback]
-}
-
-#NFR
+// データ全体。#141 の spec_schema_template.cue と同じく、フィールドごとに定義を当てる。
+// 定義（#Project 等）は閉じた構造なので未定義のフィールドは拒否される。selections は
+// close() で項目ID形式でないキーを拒否する（cue.mod の language.version に依存しない書き方）。
+// トップレベルの未定義キーは nfr_workflow.py が拒否する。
+format_version: 1
+project:        #Project
+selections:     close({[#ItemID]: #Selection})
+feedback: [...#Feedback]

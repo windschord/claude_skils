@@ -144,21 +144,55 @@ def _cue_value(v, indent: int) -> str:
             lines.append(f"{pad}\t{_cue_value(val, indent + 1)},")
         lines.append(f"{pad}]")
         return "\n".join(lines)
-    # str / int / None / bool はJSON表記がそのままCUEの値になる
-    return json.dumps(v, ensure_ascii=False)
+    # str / int / None / bool はJSON表記がそのままCUEの値になる。
+    # ただし U+FEFF（BOM）は cue が生のまま受け付けないためエスケープする
+    return json.dumps(v, ensure_ascii=False).replace("\ufeff", "\\ufeff")
 
 
 def _to_cue_text(doc: dict) -> str:
     """保存用の辞書を package nfr のCUEファイル本文へ変換する。"""
     lines = [
         "// IPA非機能要求グレード 非機能要件データ（nfr_workflow.py が管理する正データ）",
-        "// 登録・更新はスクリプト経由で行う。人の手編集は可（次のコマンド実行時に検証される）",
+        "// 登録・更新はスクリプト経由で行う。値の手修正は可（次のコマンド実行時に検証される）",
+        "// 保存のたびにファイル全体を書き直すため、手で足したコメントや式は失われる。補足は note に書く",
         "package nfr",
         "",
     ]
     for k, v in doc.items():
         lines.append(f"{k}: {_cue_value(v, 0)}")
     return "\n".join(lines) + "\n"
+
+
+def _master_ids(master: Path) -> list:
+    """項目マスタCSVの項目ID一覧を返す。"""
+    with master.open(encoding="utf-8") as f:
+        return [r.get("item_id") for r in csv.DictReader(f)]
+
+
+def _check_custom_master(master: Path) -> None:
+    """カスタム項目マスタが同梱マスタと同じ項目IDの集合を持つか確かめる。
+
+    カスタムマスタは priority / priority_reason の調整専用。項目の追加・削除は
+    スキーマ（項目ID形式）と運用設計書テンプレート（88項目前提）が対応していない。
+    """
+    if not master.exists():
+        die(f"項目マスタが見つかりません: {master}")
+    ids = _master_ids(master)
+    base = _master_ids(DEFAULT_MASTER)
+    if len(ids) != len(set(ids)):
+        die(f"項目マスタに重複した項目IDがあります: {master}")
+    added = sorted(set(ids) - set(base))
+    removed = sorted(set(base) - set(ids))
+    if added or removed:
+        detail = []
+        if added:
+            detail.append(f"追加: {', '.join(map(str, added[:10]))}")
+        if removed:
+            detail.append(f"不足: {', '.join(map(str, removed[:10]))}")
+        die(
+            "カスタム項目マスタは同梱マスタと同じ項目IDを持つ必要があります"
+            f"（変更できるのは priority / priority_reason のみ）。{' / '.join(detail)}"
+        )
 
 
 def _install_schema_copy(data_path: Path) -> None:
@@ -266,6 +300,8 @@ def load_data(data_path: str) -> sqlite3.Connection:
     path = Path(data_path)
     if not path.exists():
         die(f"データファイルが見つかりません: {data_path}（先に init を実行してください）")
+    # 同時更新検出用のダイジェストは評価より先に取る（評価中の更新も保存時に検出するため）
+    digest = _file_digest(path)
     doc = _cue_export(path)
     if not isinstance(doc, dict) or "project" not in doc:
         die(f"データ形式が不正です（projectがありません）: {data_path}")
@@ -281,7 +317,7 @@ def load_data(data_path: str) -> sqlite3.Connection:
 
     project = doc.get("project") or {}
     conn = _build_conn(_resolve_master(project.get("master_file"), path))
-    _LOADED_DIGESTS[str(path.resolve())] = _file_digest(path)
+    _LOADED_DIGESTS[str(path.resolve())] = digest
     try:
         conn.execute(
             "INSERT INTO project (id, system_name, model_system, master_file,"
@@ -420,38 +456,70 @@ def save_data(conn, data_path: str) -> None:
     conn.execute("UPDATE project SET updated_at = ?", (now(),))
     conn.commit()
     text = _to_cue_text(_serialize(conn))
-    # 一時ファイルも拡張子 .cue にする（cue はファイル拡張子で形式を判定するため）
-    tmp = path.with_name(f".{path.stem}.tmp.cue")
-    tmp.write_text(text, encoding="utf-8")
+    # 一時ファイルも拡張子 .cue にする（cue はファイル拡張子で形式を判定するため）。
+    # 先頭をドットにして cue vet ./... の対象から外し、PID で並行実行時の衝突を避ける
+    tmp = path.with_name(f".{path.stem}.{os.getpid()}.tmp.cue")
     try:
-        conn2 = load_data(str(tmp))
+        tmp.write_text(text, encoding="utf-8")
+        try:
+            conn2 = load_data(str(tmp))
+        except SystemExit:
+            print(
+                "  （保存前の検証で失敗しました。入力値がスキーマに違反しています。"
+                "元のデータファイルは変更していません）",
+                file=sys.stderr,
+            )
+            raise
         if _core_state(conn) != _core_state(conn2):
             die(
                 "ラウンドトリップ検証に失敗しました（直列化前後で内容が一致しません）。"
                 "元のデータファイルは変更していません"
             )
         conn2.close()
-    except SystemExit:
+        key = str(path.resolve())
+        loaded = _LOADED_DIGESTS.get(key)
+        if loaded is not None and path.exists() and _file_digest(path) != loaded:
+            die(
+                "データファイルが読み込み後に別の操作で更新されています。"
+                "上書きすると先の更新が失われるため保存を中止しました（再実行してください）"
+            )
+        os.replace(tmp, path)
+        _LOADED_DIGESTS[key] = _file_digest(path)
+    finally:
         tmp.unlink(missing_ok=True)
-        raise
-    key = str(path.resolve())
-    loaded = _LOADED_DIGESTS.get(key)
-    if loaded is not None and path.exists() and _file_digest(path) != loaded:
-        tmp.unlink(missing_ok=True)
-        die(
-            "データファイルが読み込み後に別の操作で更新されています。"
-            "上書きすると先の更新が失われるため保存を中止しました（再実行してください）"
-        )
-    os.replace(tmp, path)
-    _LOADED_DIGESTS[key] = _file_digest(path)
+        _LOADED_DIGESTS.pop(str(tmp.resolve()), None)
 
 
 # ---------------------------------------------------------------- init
 def cmd_init(args) -> None:
     """データファイル（CUE）を初期化し、プロジェクト情報を登録する。"""
-    if Path(args.data).exists() and not args.force:
+    data = Path(args.data)
+    if data.suffix != ".cue":
+        die(f"データファイルは .cue で指定してください: {args.data}")
+    if data.exists() and not args.force:
         die(f"データファイルが既に存在します: {args.data}（上書きする場合は --force を指定）")
-    Path(args.data).parent.mkdir(parents=True, exist_ok=True)
+    if not (args.project or "").strip():
+        die("--project（対象システム名）を指定してください")
+    if data.resolve().parent.name == "spec":
+        die(
+            "spec/ 直下には置けません（requirement-management の要求 package spec と衝突するため）。"
+            "spec/nfr/nfr.cue のように専用のフォルダに置いてください"
+        )
+    if data.parent.exists():
+        # 同じフォルダの .cue は cue vet で同じパッケージとして合成されるため、1フォルダ1データファイルに限る
+        others = sorted(
+            f.name for f in data.parent.glob("*.cue")
+            if f.name not in (data.name, CUE_SCHEMA_PATH.name)
+        )
+        if others:
+            die(
+                f"{data.parent} には別のCUEファイルがあります（{', '.join(others)}）。"
+                "データファイルは専用のフォルダに置いてください"
+                "（例: spec/nfr/nfr.cue、複数案件なら spec/nfr/<案件名>/nfr.cue）"
+            )
+    if args.master:
+        _check_custom_master(Path(args.master))
+    data.parent.mkdir(parents=True, exist_ok=True)
     conn = _build_conn(args.master)
     conn.execute(
         "INSERT INTO project (id, system_name, model_system, master_file,"
@@ -573,9 +641,14 @@ def cmd_register(args) -> None:
         data = json.load(sys.stdin)
     else:
         data = json.loads(Path(args.input).read_text(encoding="utf-8"))
-    selections = data if isinstance(data, list) else data.get("selections", [])
+    selections = data if isinstance(data, list) else (
+        data.get("selections", []) if isinstance(data, dict) else None
+    )
+    if not isinstance(selections, list):
+        die("入力JSONは selections の配列、または {\"selections\": [...]} の形式にしてください")
     if not selections:
         die("selections が空です")
+    _validate_register_input(selections)
     known = {r["item_id"] for r in conn.execute("SELECT item_id FROM nfr_items")}
     registered, skipped, judgement_reset = 0, [], []
     for s in selections:
@@ -625,6 +698,29 @@ def cmd_register(args) -> None:
         )
     _print_missing_high(conn)
     conn.close()
+
+
+def _validate_register_input(selections: list) -> None:
+    """register 入力の各要素を保存前に検査し、違反を項目ID付きで報告する。"""
+    errors = []
+    for n, s in enumerate(selections, 1):
+        if not isinstance(s, dict):
+            errors.append(f"{n}件目: オブジェクト（{{\"item_id\": ...}}）ではありません")
+            continue
+        label = f"{n}件目（{s.get('item_id')}）"
+        if not isinstance(s.get("item_id"), str):
+            errors.append(f"{label}: item_id は文字列で指定してください")
+        level = s.get("level")
+        if level not in (None, "") and not (
+            isinstance(level, str) and re.fullmatch(r"L[0-5]", level)
+        ):
+            errors.append(f"{label}: level は L0〜L5・空文字・null のいずれかです（指定値: {level!r}）")
+        for key in ("value", "note"):
+            v = s.get(key)
+            if v is not None and not isinstance(v, str):
+                errors.append(f"{label}: {key} は文字列か null で指定してください（指定値: {v!r}）")
+    if errors:
+        die("入力JSONに不正な値があります（データファイルは変更していません）:\n  " + "\n  ".join(errors))
 
 
 def _one_sided_dups(conn) -> list:

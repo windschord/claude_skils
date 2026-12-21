@@ -48,10 +48,12 @@
 調整する場合の手順:
 
 1. マスタCSVをプロジェクト用にコピーし、`priority` と `priority_reason` を修正する
-2. `init --master <プロジェクト用CSV>` でDBを初期化する
-3. 調整内容（項目・変更前後・理由）をユーザーに提示して承認を得る
+2. 調整内容（項目・変更前後・理由）をユーザーに提示して承認を得る
+3. `init --master <プロジェクト用CSV>` でデータファイルを初期化する（パスはデータファイル基準の相対パスで `project.master_file` に記録される）
 
-**注意**: 初期化済みDBの優先度を変更する場合は、DBを再初期化するとselections/feedbackが失われるため、sqlite3で `UPDATE nfr_items SET priority = ?, priority_reason = ? WHERE item_id = ?` を直接実行すること。
+**カスタムマスタで変えてよいのは `priority` と `priority_reason` だけ**。項目の追加・削除・ID変更はできない（`init` が同梱マスタと項目IDの集合が一致するかを確かめて止める。運用設計書テンプレートも88項目を前提にしている）。
+
+**初期化後に優先度を変える場合**: マスタは毎回CSVから読み直すので、`project.master_file` が指すプロジェクト用CSVを編集すれば次のコマンドから反映される。同梱マスタで初期化済みなら、同梱CSVをプロジェクト用にコピーして編集し、`nfr.cue` の `project.master_file` にそのパス（データファイル基準の相対パス）を手で書き、`validate` で確認する。データファイルを再初期化すると selections / feedback が失われるので、再初期化はしない。
 
 ## Excel・Wordでの表現
 
