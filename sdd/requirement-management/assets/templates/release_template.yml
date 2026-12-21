@@ -12,7 +12,8 @@ on:
 
 jobs:
   release-please:
-    if: github.event_name != 'pull_request'
+    # 手動実行は main からだけ（別ブランチのレジストリで判定して main にリリースを作るのを防ぐ）
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write

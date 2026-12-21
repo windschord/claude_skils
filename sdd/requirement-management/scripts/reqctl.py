@@ -1136,8 +1136,8 @@ def collect_human_items(reg: Registry, today: datetime.date | None = None) -> li
                 continue
             how = f"{kind}({ref}, {v.get('method') or '種別未記入'})"
             method = v.get("method")
-            if method is not None and method not in VERIFY_METHODS:
-                items.append(("確認者不正", rid, f"{how} method が device / manual ではない"))
+            if method is None or not isinstance(method, str) or method not in VERIFY_METHODS:
+                items.append(("確認者不正", rid, f"{how} method（device / manual）がない、または不正"))
                 continue
             vb = v.get("verified_by")
             if vb and str(vb) not in set(reg.policy.get("human_verifiers") or []) and AI_VERIFIER_RE.search(str(vb)):
@@ -1246,7 +1246,14 @@ def run_trace(reg: Registry, src: list[Path], tests: list[Path]) -> int:
     if missing:
         sys.stderr.write(f"--src / --tests のパスが存在しません: {', '.join(missing)}\n")
         return 3
-    code_refs, test_refs = scan_req_refs(src), scan_req_refs(tests)
+    # 実装側から、テスト（--tests）とレジストリ自体（--dir・spec/）を除く。
+    # --src が --tests を含む構成（components/ と components/*/test/ など）で、テストのIDが実装として数えられるのを防ぐ
+    excluded = list(tests) + [reg.root, Path("spec")]
+    code_refs = {
+        rid: kept for rid, files in scan_req_refs(src).items()
+        if (kept := {f for f in files if not _under(Path(f), excluded)})
+    }
+    test_refs = scan_req_refs(tests)
     findings = []
     for rid, r in sorted(reg.requirements.items()):
         if r.get("status") != "active" or r.get("type") == "constraint":
