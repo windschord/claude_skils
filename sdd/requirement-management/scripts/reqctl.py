@@ -367,8 +367,25 @@ def verification_digest(r: dict, v: dict) -> str:
         "method": v.get("method"),
         "observable": v.get("observable"),
     }
-    raw = json.dumps(target, ensure_ascii=False, sort_keys=True, default=str)
+    raw = json.dumps(_digest_normalize(target), ensure_ascii=False, sort_keys=True, default=str)
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:12]
+
+
+def _digest_normalize(x):
+    """指紋用に値を決定的な形へそろえる.
+
+    YAML のマップは文字列以外のキー（数・真偽値など）を持てる。文字列と混ざると json.dumps の
+    sort_keys が比較できずに止まるため、文字列以外のキーだけ型名付きの文字列にする
+    （文字列キーだけのマップは元の形のままなので、既存の指紋は変わらない）。
+    """
+    if isinstance(x, dict):
+        return {
+            (k if isinstance(k, str) else f"<{type(k).__name__}>{k!r}"): _digest_normalize(v)
+            for k, v in x.items()
+        }
+    if isinstance(x, (list, tuple)):
+        return [_digest_normalize(v) for v in x]
+    return x
 
 
 def digest_state(r: dict, v: dict) -> str:

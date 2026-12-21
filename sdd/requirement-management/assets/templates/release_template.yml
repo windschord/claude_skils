@@ -24,7 +24,10 @@ jobs:
       # 期限切れになってもPR側では再実行されない。ここで落ちたら、タグ・リリースは作られない。
       # ラベルが残っているあいだは、以後の main への push でも毎回判定する（確認記録を直して main に入れると、
       # その push で判定し直され、通ればタグ・リリースが作られる）
+      # 古い push の実行を再実行しても、その時点の main ではなく現在の main のレジストリで判定する
       - uses: actions/checkout@v4
+        with:
+          ref: main
       - id: release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -49,6 +52,10 @@ jobs:
           token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
+          # 判定しなかった実行ではタグ・リリースを作らない（リリース用PRの作成・更新だけ行う）。
+          # 一覧を取った直後にリリース用PRがマージされても、未判定のまま公開しないため。
+          # そのマージの push で始まる実行が判定し、通ればタグ・リリースを作る
+          skip-github-release: ${{ steps.release.outputs.gate != 'true' }}
 
   # リリース用PRで、人の確認が済んでいることを必須にする（このジョブを必須チェックにする）
   human-review-gate:

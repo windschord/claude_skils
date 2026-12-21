@@ -68,7 +68,7 @@
 | フィールド | 必須 | 説明 |
 |-----------|------|------|
 | `kind` | 必須 | `test` / `manual` / `metric` / `review` / `acceptance`（実起動の受入） |
-| `ref` | 必須 | `test` の場合は `tests/test_auth.py::test_login` 形式。それ以外は手順名や監視クエリ |
+| `ref` | 必須 | `test` と、`method` を書かない `acceptance`（CIで自動実行する受入テスト）は、テストファイルを指す（`tests/test_auth.py::test_login` 形式）。それ以外（`manual`・`metric`・`review`、`method` を書いた `acceptance`）は手順名や監視クエリ |
 
 `acceptance` には `observable` を、人が確認する検証（`manual`、または `method` を書いた `acceptance`）には `method` / `last_verified` / `verified_by` / `verified_digest` を持たせる。`manual` の `method` は必須（未記入は `E-METHOD`）で、`last_verified` / `verified_by` の未記入は警告。`method` を書かない `acceptance` は、CIで自動実行する受入テストとして扱い、人の確認対象にしない。
 
@@ -82,7 +82,7 @@
 
 `method` が不正なら `E-SCHEMA`、`manual` で未記入なら `E-METHOD`。`policy.manual_stale_days`（既定180）を超えた確認は期限切れとして警告する。
 
-`kind: test` の `ref` は `validate --check-tests` で `::` より前のパスの実在を確認する。
+`kind: test` と `method` を書かない `acceptance` の `ref` は、`validate --check-tests` と `trace` で `::` より前のパスの実在を確認する（無ければ `E-TESTMISS` / `E-TRACE-REFMISSING`）。人が確認する検証の手順名は確認しない。
 
 ## stories（ユーザーストーリー）
 
