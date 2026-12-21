@@ -81,7 +81,7 @@
 - `reqctl.py human-review` が、未確認と期限切れ（`policy.manual_stale_days`、既定180日）を一覧にする（確認者なし・検証手段の妥当性・要求欠落の疑いも含む）。`generate` は同じ一覧を `generated/human_review.md` に出す（日付に依存する期限切れ・日付不正は含めない）。
 - 確認記録は `verified_digest` で確認した対象に結び付ける。指紋は要求文・数値制約・事実主張・禁止事項と、検証手段の種別・参照・方法・観測結果から作る。どれかが変わると一致しなくなり、`human-review` は「要再確認」に挙げ、`validate` は `W-DIGEST-CHANGED` を出す。`verified_digest` がない確認記録も「要再確認」になる（何を確認したかが分からないため）。文言だけの修正でも指紋は変わるので、確認をやり直すか、変更前に確認し直す範囲を決めておく。
 - リリース前は `human-review --check` を実行する。未確認・確認者なし・期限切れ・日付不正（未来日付を含む）・要再確認・確認者不正があれば exit 1。要求が0件のレジストリでは失敗する（`--dir` の誤りを素通りさせないため。`trace` も同じ）。
-- **人の承認が必須になる場所**: 通常のPRは、PRテンプレートの確認チェックと承認コメント。リリースは、リリース用PRの `human-review-gate` と、リリース用PRのマージ後にタグ・リリースを作る直前の再判定（失敗条件はどちらも上の `--check` と同じ）。リリース用PRのチェックは作成時・更新時の日付で判定するので、マージを待つあいだに期限切れになっても再実行されない。そのためマージ後にもう一度判定し、落ちたらタグ・リリースを作らない（`release_template.yml`）。マージ済みで未リリースのリリース用PRがあるあいだは、`main` への push のたびに判定し直すので、確認をやり直して確認記録を `main` に入れると、その push で通ればタグ・リリースが作られる（手で再実行してもよい）。ただしタグはリリース用PRのマージコミットを指すため、直した確認記録はタグの中には入らず、次のリリースに入る。タグの中身まで確認済みにしたいときは、リリース用PRをマージする前に確認をやり直す。
+- **人の承認が必須になる場所**: 通常のPRは、PRテンプレートの確認チェックと承認コメント。リリースは、リリース用PRの `human-review-gate` と、リリース用PRのマージ後にタグ・リリースを作る直前の再判定（失敗条件はどちらも上の `--check` と同じ）。リリース用PRのチェックは手動実行した時点の日付で判定するので、マージを待つあいだに期限切れになっても再実行されない。そのためマージ後にもう一度判定し、落ちたらタグ・リリースを作らない（`release_template.yml`）。マージ済みで未リリースのリリース用PRがあるあいだは、`main` への push のたびに判定し直すので、確認をやり直して確認記録を `main` に入れると、その push で通ればタグ・リリースが作られる（手で再実行してもよい）。ただしタグはリリース用PRのマージコミットを指すため、直した確認記録はタグの中には入らず、次のリリースに入る。タグの中身まで確認済みにしたいときは、リリース用PRをマージする前に確認をやり直す。
 
 ## 実機確認の承認フロー（会話でのOK → PRコメント）
 
@@ -101,7 +101,7 @@ OKとして扱うのは、承認者本人がClaudeに直接書いた発言だけ
 1. `assets/templates/ci_quality_gates_template.yml` を `.github/workflows/quality-gates.yml` に置き、段4・段5のコマンドをプロジェクトのものに差し替える。
 2. `assets/templates/pull_request_template_ja.md` を `.github/PULL_REQUEST_TEMPLATE.md` に置く。
 3. `assets/templates/issue_*_ja.yml` を `.github/ISSUE_TEMPLATE/` に置く。
-4. （任意）release-please でリリースを管理するなら、`assets/templates/release_template.yml` を `.github/workflows/release-please.yml` に置き、`release_please_*.json` を置く（手順は `branch_release_ja.md`）。置かないときは、`human-review-gate` を必須チェックにしない。その場合、確認記録の期限切れ・要再確認をCIで判定するのは、品質ゲートの `human-review-nightly`（夜間と `main` への push で実行。確認待ちの「未確認」では落とさず、期限切れ・要再確認など確認済みの記録が後から悪くなったものだけで落とす。必須チェックにはしない）だけになる。未確認のまま使い続けないよう、確認待ちはPRの確認項目で追う。
+4. （任意）release-please でリリースを管理するなら、`assets/templates/release_template.yml` を `.github/workflows/release-please.yml` に置き、`release_please_*.json` を置く（手順は `branch_release_ja.md`）。リリース用PRは `GITHUB_TOKEN` で作られ、CIが自動では動かないので、マージ前にそのブランチでワークフローを手動実行する（`branch_release_ja.md` の手順3。品質ゲートとビルド・テストのワークフローに `workflow_dispatch` を付ける）。置かないときは、`human-review-gate` を必須チェックにしない。その場合、確認記録の期限切れ・要再確認をCIで判定するのは、品質ゲートの `human-review-nightly`（夜間と `main` への push で実行。確認待ちの「未確認」では落とさず、期限切れ・要再確認など確認済みの記録が後から悪くなったものだけで落とす。必須チェックにはしない）だけになる。未確認のまま使い続けないよう、確認待ちはPRの確認項目で追う。
 5. CI基盤はGitHub Actionsのみを対象とする。ブランチ保護で `stage1`〜`stage4` と、残した場合だけ `stage5-formal` を必須チェックにする（消したジョブを登録すると、報告されないチェックを待ち続けて全PRがマージできなくなる。`human-review-nightly` は必須にしない。手順は `branch_release_ja.md`）。必須チェックにしないと、ゲートが落ちてもマージできてしまう。
 6. `scripts/reqctl.py` はスキルからコピーして使うため、スキルを更新したら `python3 scripts/reqctl.py version` とスキル側の版（SKILL.md の `metadata.version`）を比べ、違えば差し替える。`version` サブコマンドが無い旧版（1.0.0）から差し替えるときは、同じPRで次も行う（行わないと差し替えた直後から全PRが落ちる）。
    - 有効な要求の `kind: manual` に `method`（`device` / `manual`）を書く（1.1.0 から未記入は `E-METHOD`）。
