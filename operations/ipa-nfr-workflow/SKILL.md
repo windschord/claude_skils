@@ -45,7 +45,7 @@ metadata:
 python3 <スキルディレクトリ>/scripts/nfr_workflow.py validate --data <path>/nfr.cue
 ```
 
-5. **置き場所**: 既定は対象リポジトリの `spec/nfr/nfr.cue`。`init` が同じフォルダにスキーマの複製 `nfr_schema.cue` を置くため、requirement-management の品質ゲート段1（`cue vet -c ./spec/...`）でも検査される。スクリプトは常に同梱版で検証し、複製が古い・ない場合は `validate` が警告する（`sync-schema` で同梱版に合わせる）。**1フォルダに置けるデータファイルは1つ**（同じフォルダの `.cue` は `cue vet` で同じパッケージとして合成されるため。複数案件は `spec/nfr/<案件名>/nfr.cue`）。`init` は別の `.cue` があるフォルダには作らない。品質ゲートが見るのは型・列挙・形式までで、マスタとの照合は `validate` で確かめる。requirement-management を「CUEなし」（YAMLが正）で使うリポジトリでは段1が `cue vet` ではないため検査対象にならないが、置き場所は同じ `spec/nfr/` でよい。リポジトリ外で使う場合は任意のフォルダでよい
+5. **置き場所**: 既定は対象リポジトリの `spec/nfr/nfr.cue`。`init` が同じフォルダにスキーマの複製 `nfr_schema.cue` を置くため、requirement-management の品質ゲート段1（`cue vet -c ./spec/...`）でも検査される。スクリプトは常に同梱版で検証し、複製が古い・ない場合は `validate` が警告する（`sync-schema` で同梱版に合わせる）。**1フォルダに置けるデータファイルは1つ**（同じフォルダの `.cue` は `cue vet` で同じパッケージとして合成されるため）。複数案件にするなら、1件目からどの案件も `spec/nfr/<案件名>/nfr.cue` のように兄弟のフォルダに置き、親子のフォルダには置かない（`cue.mod` のあるリポジトリでは親フォルダの同じパッケージが子に合成される）。`init` は別の `.cue` があるフォルダや、親子のフォルダに別の案件があるときは作らない。品質ゲートが見るのは型・列挙・形式までで、マスタとの照合は `validate` で確かめる。requirement-management を「CUEなし」（YAMLが正）で使うリポジトリでは段1が `cue vet` ではないため検査対象にならないが、置き場所は同じ `spec/nfr/` でよい。リポジトリ外で使う場合は任意のフォルダでよい
 
 ## 前提条件
 

@@ -172,6 +172,36 @@ def _master_ids(master: Path) -> list:
         return [r.get("item_id") for r in csv.DictReader(f)]
 
 
+_PACKAGE_NFR = re.compile(r"^\s*package\s+nfr\s*$", re.M)
+
+
+def _is_nfr_package(f: Path) -> bool:
+    """CUEファイルが package nfr か（読めなければ False）。"""
+    try:
+        return bool(_PACKAGE_NFR.search(f.read_text(encoding="utf-8", errors="replace")))
+    except OSError:
+        return False
+
+
+def _nfr_packages_around(folder: Path) -> list:
+    """folder の親方向（リポジトリのルートまで）と子方向にある package nfr のファイルを返す。"""
+    found = []
+    folder = folder.resolve()
+    # 親方向: .git または cue.mod のあるフォルダ（を含む）まで
+    for parent in folder.parents:
+        found += [str(f) for f in parent.glob("*.cue")
+                  if not f.name.startswith(".") and _is_nfr_package(f)]
+        if (parent / ".git").exists() or (parent / "cue.mod").exists():
+            break
+    # 子方向
+    if folder.exists():
+        found += [str(f) for f in folder.rglob("*.cue")
+                  if f.parent != folder and not f.name.startswith(".")
+                  and not any(p.startswith(".") for p in f.relative_to(folder).parts)
+                  and _is_nfr_package(f)]
+    return found
+
+
 def _check_master_columns(master: Path) -> None:
     """項目マスタCSVに必須の列があるか確かめる（BOM付きCSVにも対応）。"""
     with master.open(encoding="utf-8-sig", newline="") as f:
@@ -360,6 +390,13 @@ def load_data(data_path: str) -> sqlite3.Connection:
         die(f"データ制約違反（project）: {e}")
 
     selections = doc.get("selections") or {}
+    empty = [k for k, v in selections.items()
+             if isinstance(v, dict) and _is_unregistered(v.get("level"), v.get("value"))]
+    if empty:
+        die(
+            f"level と value がどちらも空の項目があります: {', '.join(sorted(empty))}（{data_path}）。"
+            "未登録に戻すなら selections から項目ごと削除し、未定なら value に「[要確認]」などを書いてください"
+        )
     if not isinstance(selections, dict):
         die("データ形式が不正です（selectionsはマッピングで記述してください）")
     for item_id, s in selections.items():
@@ -549,6 +586,13 @@ def cmd_init(args) -> None:
                 "データファイルは専用のフォルダに置いてください"
                 "（例: spec/nfr/nfr.cue、複数案件なら spec/nfr/<案件名>/nfr.cue）"
             )
+    nested = _nfr_packages_around(data.parent)
+    if nested:
+        die(
+            f"親または子のフォルダに別の非機能要件データがあります（{', '.join(nested)}）。"
+            "cue.mod のあるリポジトリでは親フォルダの同じパッケージが子に合成され、cue vet が失敗します。"
+            "複数案件にするなら、どの案件も spec/nfr/<案件名>/nfr.cue のように兄弟のフォルダに置いてください"
+        )
     if args.master:
         _check_custom_master(Path(args.master))
     data.parent.mkdir(parents=True, exist_ok=True)
@@ -669,10 +713,13 @@ def cmd_hearing_sheet(args) -> None:
 def cmd_register(args) -> None:
     """ヒアリング結果JSONを selections へ登録（UPSERT）する。"""
     conn = load_data(args.data)
-    if args.input == "-":
-        data = json.load(sys.stdin)
-    else:
-        data = json.loads(Path(args.input).read_text(encoding="utf-8"))
+    try:
+        if args.input == "-":
+            data = json.load(sys.stdin)
+        else:
+            data = json.loads(Path(args.input).read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as e:
+        die(f"入力JSONを読めません（{args.input}）: {e}（データファイルは変更していません）")
     selections = data if isinstance(data, list) else (
         data.get("selections", []) if isinstance(data, dict) else None
     )
