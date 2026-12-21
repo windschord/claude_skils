@@ -22,4 +22,4 @@ body:
     validations: { required: true }
   - type: markdown
     attributes:
-      value: 確認したら、Claudeに「OK」と伝えてください。ClaudeがPRコメントに承認を記録し、`last_verified`（最終確認日）と `verified_by`（確認者）を更新します。
+      value: 確認したら、Claudeに「OK」と伝えてください。ClaudeがPRコメントに承認を記録し、`last_verified`（最終確認日）・`verified_by`（確認者）・`verified_digest`（確認した対象の指紋）を更新します。

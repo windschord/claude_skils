@@ -12,7 +12,7 @@
 | `feat/REQ-xxxx-<要約>` | `main` | 数日以内 | 要求の実装。`draft` の要求を `active` にするのもこのPR |
 | `spec/REQ-xxxx-<要約>` | `main` | 数日以内 | 要求（`spec/`）だけを変える。追加する要求は `draft` にする（実装のないままでは `trace` を通らない） |
 | `fix/<要約>` / `fix/REQ-xxxx-<要約>` | `main` | 数日以内 | 不具合修正 |
-| `docs/<要約>` / `chore/<要約>` | `main` | 数日以内 | 文書・ツールの変更（要求に影響しない）。確認記録（`last_verified` / `verified_by`）の更新も含む |
+| `docs/<要約>` / `chore/<要約>` | `main` | 数日以内 | 文書・ツールの変更（要求に影響しない）。確認記録（`last_verified` / `verified_by` / `verified_digest`）の更新も含む |
 
 ### 運用規則
 
@@ -55,8 +55,8 @@ squashマージのコミットメッセージ（PRタイトル）が種別を決
 
 1. 初回のみ、`assets/templates/release_please_*.json` を `release-please-config.json` と `.release-please-manifest.json` として置き、`release_template.yml` を `.github/workflows/release-please.yml` に置く。
 2. `main` にマージすると、release-please がリリース用PR（ブランチ `release-please--*`）を作り、更新し続ける。
-3. リリース用PRには、`human-review --check`（未確認・確認者なし・期限切れ・日付不正があれば失敗）と品質ゲートが走る。両方を必須チェックにする。落ちたら、承認フロー（`quality_gates_ja.md`）で再確認し、`docs/<要約>` ブランチのPRで `last_verified` を更新して `main` にマージする（承認コメントはそのPRに書く）。リリース用PRが自動で更新されないとき（`docs:` だけのマージでは変更履歴が変わらず更新されない）は、リリース用PRで `gh pr update-branch` を実行して `human-review-gate` を再実行する。
-4. リリース用PRのマージは人が行う（Claudeが行うのは、ユーザーが会話で明示的に指示したときだけ。一人運用ではApproveは不要）。マージすると、タグ（`v<MAJOR>.<MINOR>.<PATCH>`）とGitHub Releaseが作られる。**マージがリリースの承認**。
+3. リリース用PRには、`human-review --check`（未確認・確認者なし・期限切れ・日付不正・要再確認があれば失敗）と品質ゲートが走る。両方を必須チェックにする。落ちたら、承認フロー（`quality_gates_ja.md`）で再確認し、`docs/<要約>` ブランチのPRで `last_verified` を更新して `main` にマージする（承認コメントはそのPRに書く）。リリース用PRが自動で更新されないとき（`docs:` だけのマージでは変更履歴が変わらず更新されない）は、リリース用PRで `gh pr update-branch` を実行して `human-review-gate` を再実行する。
+4. リリース用PRのマージは人が行う（Claudeが行うのは、ユーザーが会話で明示的に指示したときだけ。一人運用ではApproveは不要）。マージすると、タグ（`v<MAJOR>.<MINOR>.<PATCH>`）とGitHub Releaseが作られる。**マージがリリースの承認**。タグを作る直前に `human-review --check` をもう一度実行し、マージを待つあいだに確認記録が期限切れになっていたら、タグ・リリースを作らずに止まる。確認をやり直して `main` に入れたら、`release-please` ワークフローを手で再実行する（`workflow_dispatch`）。
 5. リリース用PRの作成は、`GITHUB_TOKEN` では他のワークフローが起動しない。次のどちらかでトークンを用意する。
    - PAT: `RELEASE_PLEASE_TOKEN` に登録する（既定）。
    - GitHub App: installation tokenは1時間で失効するため保存しない。App IDを `RELEASE_PLEASE_APP_ID`、秘密鍵を `RELEASE_PLEASE_APP_KEY` に登録し、`release_template.yml` のApp用ステップ（コメントを外す）で実行ごとに生成する。

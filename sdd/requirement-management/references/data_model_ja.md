@@ -70,7 +70,7 @@
 | `kind` | 必須 | `test` / `manual` / `metric` / `review` / `acceptance`（実起動の受入） |
 | `ref` | 必須 | `test` の場合は `tests/test_auth.py::test_login` 形式。それ以外は手順名や監視クエリ |
 
-`acceptance` には `observable` を、人が確認する検証（`manual`、または `method` を書いた `acceptance`）には `method` / `last_verified` / `verified_by` を持たせる。`manual` の `method` は必須（未記入は `E-METHOD`）で、`last_verified` / `verified_by` の未記入は警告。`method` を書かない `acceptance` は、CIで自動実行する受入テストとして扱い、人の確認対象にしない。
+`acceptance` には `observable` を、人が確認する検証（`manual`、または `method` を書いた `acceptance`）には `method` / `last_verified` / `verified_by` / `verified_digest` を持たせる。`manual` の `method` は必須（未記入は `E-METHOD`）で、`last_verified` / `verified_by` の未記入は警告。`method` を書かない `acceptance` は、CIで自動実行する受入テストとして扱い、人の確認対象にしない。
 
 | フィールド | 説明 |
 |-----------|------|
@@ -78,6 +78,7 @@
 | `method` | `device`（実機）／`manual`（手動） |
 | `last_verified` | 最終確認日 `YYYY-MM-DD`。翌日までは許す（CIはUTCで、承認者のタイムゾーンとずれるため）。それより先の日付は `E-SCHEMA` |
 | `verified_by` | 確認者 |
+| `verified_digest` | 確認した対象の指紋（`reqctl.py digest <ID>` の値、16進12桁）。要求文・`measures`・`asserts`・`forbids` と、この検証手段の `kind`・`ref`・`method`・`observable` から作る。確認後にどれかが変わると一致しなくなり「要再確認」になる |
 
 `method` が不正なら `E-SCHEMA`、`manual` で未記入なら `E-METHOD`。`policy.manual_stale_days`（既定180）を超えた確認は期限切れとして警告する。
 
@@ -113,6 +114,9 @@
 | `stale_days` | `365` | `decided_at` からこの日数を超えると鮮度警告 |
 | `manual_stale_days` | `180` | 人が確認する検証の `last_verified` からこの日数を超えると期限切れ警告 |
 | `human_verifiers` | `[]` | `E-VERIFIER-AI` の判定から外す人名（AI・botに見える名前の人用） |
+| `trace_src` | `[src]` | `trace` で `--src` を省いたときに要求IDを探す実装フォルダ |
+| `trace_tests` | `[tests]` | `trace` で `--tests` を省いたときに要求IDを探すテストフォルダ |
+| `canonical_files` | `[]`（検査しない） | 要求・ストーリーを置いてよいファイル（レジストリのルートからの相対パス）。CUEを正にするなら `[requirements.yaml]`。ほかのファイルにあると `E-NONCANONICAL` |
 
 ## 矛盾検出のための構造化フィールド
 

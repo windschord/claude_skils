@@ -43,3 +43,12 @@ policy:
 
   # verified_by がAI・botに見えるが人である名前（誤判定の回避用）
   human_verifiers: []
+
+  # reqctl.py trace が要求IDを探すフォルダ（--src / --tests を省いたときに使う。CIと手元で同じ設定にするため）
+  trace_src: [src]
+  trace_tests: [tests]
+
+  # 要求・ストーリーを置いてよいファイル（docs/requirements からの相対パス）。
+  # CUEを正にするなら [requirements.yaml] にする。ここ以外に要求があると E-NONCANONICAL で落ちる。
+  # CUEなしで複数ファイルに分けるなら、空のままにする（全ファイルが正）
+  canonical_files: []

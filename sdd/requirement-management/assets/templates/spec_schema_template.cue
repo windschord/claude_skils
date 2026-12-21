@@ -10,12 +10,13 @@ import "strings"
 #Date:    =~"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
 
 #Verification: {
-	kind:           "test" | "manual" | "metric" | "review" | "acceptance"
-	ref:            string & !=""
-	observable?:    string // acceptance の合格条件（ユーザーが観測できる結果）
-	method?:        "device" | "manual"
-	last_verified?: #Date
-	verified_by?:   string // 確認した人。AI・botは不可
+	kind:             "test" | "manual" | "metric" | "review" | "acceptance"
+	ref:              string & !=""
+	observable?:      string // acceptance の合格条件（ユーザーが観測できる結果）
+	method?:          "device" | "manual"
+	last_verified?:   #Date
+	verified_by?:     string // 確認した人。AI・botは不可
+	verified_digest?: =~"^[0-9a-f]{12}$" // 確認した対象の指紋（reqctl.py digest の値）。要求文や検証手段が変わると一致しなくなる
 	// manual は種別（method）が必須
 	if kind == "manual" {
 		method: "device" | "manual"

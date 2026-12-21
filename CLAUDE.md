@@ -115,8 +115,9 @@ sdd-documentation（オーケストレーター）
   - `validate`: 構造・参照・矛盾・カバレッジ・手動検証メタ情報を検査（`--strict` で警告もエラー、`--check-tests` でテスト実在確認、`--json` で機械可読出力）
   - `generate`: index.md・traceability.md・graph.md・human_review.md を生成
   - `impact` / `next-id` / `stats`: 影響範囲・採番・件数サマリ
-  - `trace`: コード・テストの要求ID参照を突合
-  - `human-review`: 人の判断が要る箇所の一覧（`--check` で未確認・確認者なし・期限切れ・日付不正なら exit 1）
+  - `trace`: コード・テストの要求ID参照を突合（対象フォルダは `policy.trace_src` / `trace_tests`。登録したテストファイルにIDがあるかも確認）
+  - `human-review`: 人の判断が要る箇所の一覧（`--check` で未確認・確認者なし・期限切れ・日付不正・要再確認なら exit 1）
+  - `digest` / `version`: 実機確認の対象の指紋（`verified_digest`）／スクリプトの版
 - **assets/templates/requirements_registry_template_ja.yaml** - 要求レジストリ雛形
 - **assets/templates/glossary_template_ja.yaml** - 用語集・検査ポリシー雛形
 - **assets/templates/change_proposal_template_ja.md** - 変更提案レポート（承認ゲート用）

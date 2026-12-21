@@ -60,11 +60,13 @@ python3 scripts/reqctl.py generate                     # generated/ を再生成
 python3 scripts/reqctl.py impact REQ-0002              # 変更前の影響範囲確認
 python3 scripts/reqctl.py next-id req                  # 次の採番
 python3 scripts/reqctl.py stats                        # 件数サマリ
-python3 scripts/reqctl.py trace --src src --tests tests  # コード・テストの要求ID参照を突合
-python3 scripts/reqctl.py human-review [--check]       # 人の判断が要る箇所の一覧（--checkで未確認・確認者なし・期限切れ・日付不正をexit 1）
+python3 scripts/reqctl.py trace                        # コード・テストの要求ID参照を突合（対象は policy.trace_src / trace_tests。--src / --tests で上書き）
+python3 scripts/reqctl.py human-review [--check]       # 人の判断が要る箇所の一覧（--checkで未確認・確認者なし・期限切れ・日付不正・要再確認をexit 1）
+python3 scripts/reqctl.py digest REQ-0001              # 実機・手動確認の承認時に verified_digest へ書く、確認対象の指紋
+python3 scripts/reqctl.py version                      # このスクリプトの版（スキルの metadata.version と比べて差し替えを判断）
 ```
 
-`--strict` は警告もエラーにするため、人が確認する検証（`manual`、または `method` を書いた `acceptance`）を持つプロジェクトでは、確認待ちの警告（`W-UNCONFIRMED` / `W-MANUAL-STALE` / `W-VERIFIER`）で落ちる。そのようなプロジェクトは `--strict` を使わず、確認待ちは承認フローで解消し、`human-review` の一覧とリリース用PRの `human-review-gate` で止める。以下の手順の「`--strict`」は、人が確認する検証を持たないプロジェクトの場合の指定として読む。
+`--strict` は警告もエラーにするため、人が確認する検証（`manual`、または `method` を書いた `acceptance`）を持つプロジェクトでは、確認待ちの警告（`W-UNCONFIRMED` / `W-MANUAL-STALE` / `W-VERIFIER` / `W-DIGEST-MISSING` / `W-DIGEST-CHANGED`）で落ちる。そのようなプロジェクトは `--strict` を使わず、確認待ちは承認フローで解消し、`human-review` の一覧とリリース用PRの `human-review-gate` で止める。以下の手順の「`--strict`」は、人が確認する検証を持たないプロジェクトの場合の指定として読む。
 
 `--dir` でレジストリの場所を変更できます（既定 `docs/requirements`）。
 
@@ -79,7 +81,7 @@ python3 scripts/reqctl.py human-review [--check]       # 人の判断が要る�
 3. CUEなしのとき: `assets/templates/requirements_registry_template_ja.yaml` を読み込み、`<ドメイン>.yaml` としてコピーする。CUEありのとき: `spec/requirements.cue` に要求を書き、`cue export ./spec --out yaml > docs/requirements/requirements.yaml` で生成する（雛形の項目名は同じ）。
 4. `scripts/reqctl.py` をプロジェクトの `scripts/` にコピーするか、スキルのパスを直接実行する。
 5. `validate` → `generate` を実行して初期状態を確定する。
-6. 品質ゲートを導入する（`references/quality_gates_ja.md` の「導入手順」）。CI・PR・Issueテンプレートを配置し、ブランチ保護で必須化する。ブランチとバージョンの方針は `references/branch_release_ja.md`、フォルダ構成は `references/repo_layout_ja.md`（要求の正はルート直下の `spec/` のCUE）。`ci_req_lint_template.yml` は `--strict` で警告もエラーにする簡易版（段1・段2相当）。人が確認する検証を使うと未確認の警告で落ちるため、品質ゲート版を入れたら簡易版は置かない。
+6. 品質ゲートを導入する（`references/quality_gates_ja.md` の「導入手順」）。CI・PR・Issueテンプレートを配置し、ブランチ保護で必須化する。ブランチとバージョンの方針は `references/branch_release_ja.md`、フォルダ構成は `references/repo_layout_ja.md`（要求の正はルート直下の `spec/` のCUE）。`ci_req_lint_template.yml` は `--strict` で警告もエラーにする簡易版（段1・段2相当）。人が確認する検証を使うと未確認の警告で落ちるため、品質ゲート版を入れたら簡易版は置かない。実装とテストがすでにあるリポジトリは、`quality_gates_ja.md` の「既存リポジトリへの導入」（要求と実装の照らし合わせ、要求IDの付与）を同じ導入のPRで行う。
 
 ### 1. 要求の追加
 
@@ -138,7 +140,7 @@ python3 scripts/reqctl.py human-review [--check]       # 人の判断が要る�
 1. 5段階ゲート（仕様検証 → 再生成の差分ゼロ → 要求IDトレース → 受入・契約テスト → 形式検証。段5は `spec/model/` の変更時＋毎晩の全体検証）を、CIで実行する。段1（`cue vet`）を先に実行し、通ったら段2〜5を並列で実行する。
 2. 実装・テストに要求IDを必ず残す（残さないと `trace` が実装漏れとして落とす）。
 3. 合格条件は、ユーザーが観測できる結果で書く（`kind: acceptance` ＋ `observable`）。
-4. 実機・手動検証には `last_verified` / `verified_by` を持たせる。書くのは、人のOKを受けたあとの承認記録に沿った値だけ（手順は `quality_gates_ja.md` の承認フロー）。
+4. 実機・手動検証には `last_verified` / `verified_by` / `verified_digest`（確認した対象の指紋）を持たせる。書くのは、人のOKを受けたあとの承認記録に沿った値だけ（手順は `quality_gates_ja.md` の承認フロー）。
 5. `human-review` の一覧（未確認・期限切れ・要求欠落の疑い）を人が確認し、承認する。承認は、ユーザー本人がClaudeに直接OKを伝え、ClaudeがPRコメントに記録する。**要求の欠落と検証不能は機械で確定できない**ため、一覧にして人が判断する。
 
 ### 6. 定期点検
@@ -155,8 +157,9 @@ python3 scripts/reqctl.py human-review [--check]       # 人の判断が要る�
 | 矛盾 | E-CONFLICT-NUM / E-CONFLICT-FACT | 数値制約・事実主張の充足不能 |
 | 循環 | E-CYCLE | 依存関係の循環 |
 | カバレッジ | E-NOVERIFY / E-ORPHAN-US / W-ORPHAN-REQ | 検証手段とストーリー被覆 |
-| 実機・受入 | E-METHOD / E-VERIFIER-AI / W-UNCONFIRMED / W-MANUAL-STALE / W-VERIFIER / W-ACCEPT-OBSERVABLE | 種別なし・確認者がAI・未確認・期限切れ・確認者なし・観測条件なし |
-| トレース（`trace`） | E-TRACE-NOIMPL / E-TRACE-NOTEST / E-TRACE-UNKNOWN / E-TRACE-RETIRED | 実装漏れ・テスト漏れ・要求外の参照・廃止済みの参照 |
+| 実機・受入 | E-METHOD / E-VERIFIER-AI / W-UNCONFIRMED / W-MANUAL-STALE / W-VERIFIER / W-DIGEST-MISSING / W-DIGEST-CHANGED / W-ACCEPT-OBSERVABLE | 種別なし・確認者がAI・未確認・期限切れ・確認者なし・確認対象の記録なし・確認後に対象が変わった・観測条件なし |
+| トレース（`trace`） | E-TRACE-NOIMPL / E-TRACE-NOTEST / E-TRACE-REFNOID / E-TRACE-UNKNOWN / E-TRACE-RETIRED | 実装漏れ・テスト漏れ・登録したテストにIDなし・要求外の参照・廃止済みの参照 |
+| 正本の境界 | E-NONCANONICAL | `policy.canonical_files` 以外のファイルにある要求・ストーリー |
 | 品質 | W-AMBIGUOUS / W-EARS / W-TERM-ALIAS / W-DUP | 曖昧表現・記法・用語ゆれ・重複疑い |
 
 全コードと対処法は `references/consistency_rules_ja.md` を参照。
@@ -197,7 +200,7 @@ python3 scripts/reqctl.py human-review [--check]       # 人の判断が要る�
 - `references/consistency_rules_ja.md`: 検査コード一覧と対処法
 - `references/change_workflow_ja.md`: 追加・変更・廃止の判断基準
 - `references/design_in_pr_ja.md`: 設計をPRに閉じる運用
-- `references/quality_gates_ja.md`: 5段階ゲート・実起動受入・手動検証の管理・導入手順
+- `references/quality_gates_ja.md`: 5段階ゲート・実起動受入・手動検証の管理・導入手順・既存リポジトリへの導入
 - `references/branch_release_ja.md`: ブランチ戦略（詳細）・保護設定・release-please によるバージョニングとリリース
 - `references/repo_layout_ja.md`: リポジトリのフォルダ構成規約（`spec/`・`src/`・`tests/`・`docs/`）
 - `references/management_options_ja.md`: 管理方式の比較検討と採用理由

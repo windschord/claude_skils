@@ -51,6 +51,8 @@
 | `E-VERIFIER-AI` | `verified_by` がAI・botの名前 | 実機・手動の確認は人が行う。人名の誤判定は `policy.human_verifiers` に登録する |
 | `E-TRACE-NOIMPL` | `trace`: 有効な機能要求のIDが `--src` にない | 実装にIDを残す。実装のない要求は `draft` にする |
 | `E-TRACE-NOTEST` | `trace`: `test`（または `method` のない `acceptance`）を持つ要求のIDが `--tests` にない | テストにIDを残す。`active` 以外と `constraint` は検査の対象外なので、それらのテストのID記録は人が確認する |
+| `E-TRACE-REFNOID` | `trace`: `verification` に登録したテストファイル（`--tests` 配下）に、その要求のIDがない | そのテストの直前のコメントかテスト名にIDを書く。別のテストで確かめているなら `verification` を直す |
+| `E-NONCANONICAL` | `policy.canonical_files` 以外のファイルに要求・ストーリーがある（`validate` / `trace` / `human-review`） | 正本（CUEありは `spec/`）へ移すか、正本で廃止してから旧ファイルを削除する |
 | `E-TRACE-UNKNOWN` | `trace`: レジストリにないIDを参照している | 要求を追加するか、要求外の実装を除く |
 | `E-TRACE-RETIRED` | `trace`: 廃止・置換済みの要求を参照している | 参照を新しい要求に付け替える |
 
@@ -72,6 +74,8 @@
 | `W-UNCONFIRMED` | `manual`（または `method` を書いた `acceptance`）が一度も確認されていない | 人が確認し、承認フロー（`quality_gates_ja.md`）で記録する |
 | `W-MANUAL-STALE` | 最終確認から `manual_stale_days` 超過 | 再確認する |
 | `W-VERIFIER` | `last_verified` があるのに `verified_by` がない | 確認者の名前を書く |
+| `W-DIGEST-MISSING` | 確認記録に `verified_digest` がない（何を確認したかが分からない） | 承認時に `reqctl.py digest <ID>` の値を書く。`human-review` では「要再確認」になり、`--check` が落ちる |
+| `W-DIGEST-CHANGED` | 確認したあとで要求文・制約・検証手段が変わった（`verified_digest` が一致しない） | 確認をやり直し、承認記録とあわせて確認情報を更新する。`human-review` では「要再確認」になり、`--check` が落ちる |
 | `W-METHOD` | `method` のない `acceptance` に確認情報（`last_verified` / `verified_by`）がある | `method` を書く。人の確認対象にしないなら確認情報を消す |
 | `W-ACCEPT-OBSERVABLE` | `acceptance` に `observable` がない | ユーザーが観測できる合格条件を書く |
 | `W-UNIT` | 同一 `subject` で単位が混在 | 単位を統一する。統一するまで数値矛盾は検出されない |

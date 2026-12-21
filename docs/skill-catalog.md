@@ -215,8 +215,9 @@ python3 scripts/reqctl.py generate                          # 生成物の更新
 **要求と実装のずれの検出（品質ゲート）:**
 
 ```bash
-python3 scripts/reqctl.py trace --src src --tests tests   # 実装漏れ・テスト漏れ・要求外の参照
-python3 scripts/reqctl.py human-review --check            # 未確認・確認者なし・期限切れ・日付不正があれば失敗
+python3 scripts/reqctl.py trace                           # 実装漏れ・テスト漏れ・要求外の参照（対象は policy.trace_src / trace_tests）
+python3 scripts/reqctl.py human-review --check            # 未確認・確認者なし・期限切れ・日付不正・要再確認があれば失敗
+python3 scripts/reqctl.py digest REQ-0001                 # 実機確認の承認時に記録する、確認対象の指紋
 ```
 
 CIで、仕様検証（段1）を先に実行し、通ったら再生成の差分ゼロ・要求IDトレース・受入・契約テスト・形式検証（`spec/model/` の変更時＋毎晩の全体検証）を並列で実行し、ブランチ保護で必須にします。要求の欠落と検証不能は機械で確定できないため、「人の判断が要る箇所の一覧」として出力し、人が承認します。PR・Issueテンプレート、ブランチ戦略、リリースバージョン管理の既定も同梱しています。詳細は `sdd/requirement-management/references/quality_gates_ja.md` と `branch_release_ja.md`。

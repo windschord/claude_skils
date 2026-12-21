@@ -7,5 +7,6 @@
 | 承認日時 | （OKを受けた日時。承認者のタイムゾーンで記載） |
 | 対象要求ID | REQ-xxxx（複数可） |
 | 検証の種別・参照 | （`kind` / `ref`。例: manual / 実機ログイン） |
+| 確認した対象の指紋 | （承認前に `reqctl.py digest REQ-xxxx` で出した値。要求文・制約・検証手段がこの値のときに確認した、という記録） |
 | 承認の根拠 | （会話でのOKの原文。会話へのリンクが取れるときはリンクも） |
-| 更新した項目 | `last_verified` = YYYY-MM-DD / `verified_by` = （承認者） |
+| 更新した項目 | `last_verified` = YYYY-MM-DD / `verified_by` = （承認者） / `verified_digest` = （上の指紋） |
