@@ -18,7 +18,8 @@ on:
 
 jobs:
   release-please:
-    # 手動実行は main からだけ（別ブランチのレジストリで判定して main にリリースを作るのを防ぐ）
+    # タグ・リリースを作る実行は main からだけ（別ブランチのレジストリで判定して main にリリースを作るのを防ぐ）。
+    # リリース用PRのブランチで手動実行したときは、このジョブは動かず human-review-gate だけが動く
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
@@ -27,7 +28,7 @@ jobs:
       issues: write # リリース用PRのラベル（autorelease: pending など）を付けるため
     steps:
       # マージ済みで未リリースのリリース用PR（ラベル autorelease: pending）があれば、タグ・リリースを作る直前に
-      # 人の確認を判定し直す。リリース用PRのチェックは作成時・更新時の日付で判定するため、待機中に確認記録が
+      # 人の確認を判定し直す。リリース用PRのチェックは実行した時点の日付で判定するため、待機中に確認記録が
       # 期限切れになってもPR側では再実行されない。ここで落ちたら、タグ・リリースは作られない。
       # ラベルが残っているあいだは、以後の main への push でも毎回判定する（確認記録を直して main に入れると、
       # その push で判定し直され、通ればタグ・リリースが作られる）
