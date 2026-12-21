@@ -2,7 +2,7 @@
 name: sdd-documentation
 description: SDDワークフロー全体を統括するオーケストレーター。要求管理・タスク計画・実装・逆順レビューの一連のフローを管理する。複数フェーズにまたがるワークフロー管理、エラー・バグの体系的な分析と修正に使用する。要求は requirement-management、設計はPR本文が既定の記録先であり、requirements-defining と software-designing は非推奨。Do NOT use for 個別フェーズのみの作業（requirement-management、task-planningを直接使用すること）。
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
 ---
 
 # SDD ドキュメンテーションスキル
@@ -13,7 +13,7 @@ metadata:
 >
 > | 対象 | 既定の記録先 | 旧サブスキル |
 > |------|-------------|-------------|
-> | 要求・ユーザーストーリー・理由 | `requirement-management`（`docs/requirements/*.yaml`） | requirements-defining（非推奨） |
+> | 要求・ユーザーストーリー・理由 | `requirement-management`（`docs/requirements/*.yaml`。CUEありは `spec/` が正） | requirements-defining（非推奨） |
 > | 設計 | PR本文とGitHubコメント（永続化しない） | software-designing（非推奨） |
 > | 要求の整合性チェック | `reqctl.py validate` | sdd-document-management（非推奨） |
 > | タスク | GitHub Issue（`label:sdd:task`） | 変更なし |
@@ -64,7 +64,7 @@ metadata:
   [requirement-management] ステップ 1/6: 入力要件を読み込み中...
   [requirement-management] ステップ 2/6: 情報を分類中（明示/不明）...
   [requirement-management] ステップ 3/6: 既存要求との衝突を確認中...
-  [requirement-management] ステップ 4/6: 要求とストーリーをYAMLに追記中...
+  [requirement-management] ステップ 4/6: 要求とストーリーを正（spec/ またはYAML）に追記中...
   [requirement-management] ステップ 5/6: validate で検査中...
   [requirement-management] 完了: 要求5件を追加、エラー0件
 ```
@@ -203,10 +203,20 @@ docs/sdd/
       ↓
 6. ドキュメント逆順レビュー
       ↓ ★ ユーザーに結果を提示・承認待ち ★（ここで応答を返す）
-7. task-executing → 実装コード
+7. task-executing → 実装コード（実装・テストに要求IDを残す）
       ↓ ★ ユーザーに結果を提示 ★（ここで応答を返す）
-8. 実装逆順レビュー → 完了
+8. 充足検証フェーズ → 品質ゲート（CI）と human-review の確認
+      ↓ ★ 人の判断が要る箇所の一覧をユーザーに提示・承認待ち ★（ここで応答を返す）
+9. 実装逆順レビュー → 完了
 ```
+
+### 充足検証フェーズ（ステップ8）
+
+要求・ストーリーと実装のずれを機械的に止める工程。詳細は `requirement-management/references/quality_gates_ja.md`。
+
+1. 初回のみ: 品質ゲートのCI・PR/Issueテンプレート・リリース用ワークフローを対象リポジトリに配置し、ブランチ保護で必須化する（ブランチとバージョンの方針は `requirement-management/references/branch_release_ja.md`。配置はユーザー承認後）。
+2. 5段階ゲート（段5の形式検証は `spec/model/` の変更時＋毎晩の全体検証）を実行する（段1が先、通ったら段2〜5は並列）。すべて通す。失敗したら、その段の原因を直してから再実行する。
+3. `reqctl.py human-review` の一覧（未確認の実機・手動検証、期限切れ、要求欠落の疑い）をユーザーに提示し、承認を得る。**承認なしに完了としない。実機・手動の確認と承認は人（ユーザー）がClaudeに会話で直接OKを伝え、ClaudeがPRに承認記録を残す。OKなしに確認日・確認者を書かない。**
 
 **各ステップの所要時間目安**: 1ステップあたり3-10分。10分を超える場合は作業が肥大化している可能性があるため、スコープを見直すこと。
 
@@ -320,6 +330,9 @@ docs/sdd/tasks/のタスクとTodoWriteの同期ルール。詳細は [reference
 - 検証チェックリスト: `references/checklist_ja.md`
 - 並列処理ガイド: `references/agent_teams_guide_ja.md`
 - タスク同期ガイド: `references/task_sync_guide_ja.md`
+
+- 品質ゲート: `requirement-management/references/quality_gates_ja.md`
+- ブランチ・リリース: `requirement-management/references/branch_release_ja.md`
 
 ### サブスキル
 - 要求管理: `requirement-management/SKILL.md`

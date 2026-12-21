@@ -15,7 +15,7 @@
 | 0 | 問題なし（`--strict` 指定時は警告もゼロ） |
 | 1 | エラーあり。マージしてはならない |
 | 2 | `--strict` 指定時に警告あり |
-| 3 | PyYAML 未インストール |
+| 3 | PyYAML 未インストール、または `trace` の `--src` / `--tests` のパスが存在しない |
 
 ## エラー（ERROR）
 
@@ -29,8 +29,8 @@
 
 | コード | 内容 | 対処 |
 |--------|------|------|
-| `E-LOAD` | YAMLパース失敗、ID重複、トップレベル型不正 | 構文を直す。ID重複は片方を採番し直す |
-| `E-SCHEMA` | 必須フィールド欠落、enum値・日付書式の不正 | `references/data_model_ja.md` の表と突き合わせる |
+| `E-LOAD` | YAMLパース失敗（引用符なしの存在しない日付 `2026-02-30` を含む）、ID重複、トップレベル型不正 | 構文を直す。ID重複は片方を採番し直す |
+| `E-SCHEMA` | 必須フィールド欠落、enum値・日付書式の不正、未来日付（`last_verified` が翌日より先） | `references/data_model_ja.md` の表と突き合わせる |
 | `E-IDFMT` | IDが `REQ-0001` / `US-001` 形式でない | `next-id` で採番し直す |
 | `E-REF` | `depends_on` などの参照先が存在しない | IDの誤記か、参照先の削除。参照先を復活させるか参照を外す |
 | `E-CYCLE` | `depends_on` / `refines` が循環している | 依存の向きを見直す。相互依存は多くの場合1つの要求に統合できる |
@@ -46,7 +46,16 @@
 | `E-CONFLICT-FACT` | 同一 `key` への主張が食い違う、または assert と forbid が衝突 | 値を揃える／`multi_value_keys` に登録する／衝突を宣言する |
 | `E-NOVERIFY` | `active` な要求に `verification` がない | テスト・計測・手動確認のいずれかを定義する |
 | `E-ORPHAN-US` | ストーリーに有効な要求が1件も紐付いていない | 要求側に `stories: [<ID>]` を追加する |
-| `E-TESTMISS` | `--check-tests` 時、テストファイルが存在しない | パスを直すか、テストを実装する |
+| `E-TESTMISS` | `--check-tests` 時、`test`（または `method` のない `acceptance`）が指すテストファイルが存在しない | パスを直すか、テストを実装する |
+| `E-METHOD` | `manual` に `method`（device / manual）がない（`reqctl.py` は `active` の要求のみ検査。CUEスキーマは全ステータスで必須） | 種別（実機か手動か）を書く |
+| `E-VERIFIER-AI` | `verified_by` がAI・botの名前 | 実機・手動の確認は人が行う。人名の誤判定は `policy.human_verifiers` に登録する |
+| `E-TRACE-NOIMPL` | `trace`: 有効な機能要求のIDが `--src` にない | 実装にIDを残す。実装のない要求は `draft` にする。CIのワークフロー（`.github/`）や文書で満たす要求は実装側の検査から外れるので、`type` を `quality` か `constraint` にする |
+| `E-TRACE-NOTEST` | `trace`: `test`（または `method` のない `acceptance`）を持つ要求のIDが `--tests` にない | テストにIDを残す。`active` 以外と `constraint` は検査の対象外なので、それらのテストのID記録は人が確認する |
+| `E-TRACE-REFNOID` | `trace`: `verification` に登録したテストファイル（`--tests` 配下）に、その要求のIDがない | そのテストの直前のコメントかテスト名にIDを書く。別のテストで確かめているなら `verification` を直す |
+| `E-TRACE-REFMISSING` | `trace`: `test`（または `method` のない `acceptance`）の `ref` が、`--tests` の中のファイルとして見つからない | `ref` を `テストファイルのパス::テスト名` にする。テストが `--tests` の外にあるなら `policy.trace_tests` に足す |
+| `E-NONCANONICAL` | `policy.canonical_files` 以外のファイルに要求・ストーリーがある（`validate` / `trace` / `human-review`） | 正本（CUEありは `spec/`）へ移すか、正本で廃止してから旧ファイルを削除する |
+| `E-TRACE-UNKNOWN` | `trace`: レジストリにないIDを参照している | 要求を追加するか、要求外の実装を除く |
+| `E-TRACE-RETIRED` | `trace`: 廃止・置換済みの要求を参照している | 参照を新しい要求に付け替える |
 
 ## 警告（WARN）
 
@@ -63,6 +72,13 @@
 | `W-TERM-UNDEF` | 用語集にない語を `terms` に書いた | 用語集に定義を追加する |
 | `W-DUP` | 要求文が90%以上類似 | 統合するか、違いが分かる文言に直す |
 | `W-ORPHAN-REQ` | 機能要求がどのストーリーにも紐付いていない | 紐付けるか、`type` を `constraint` に見直す |
+| `W-UNCONFIRMED` | `manual`（または `method` を書いた `acceptance`）が一度も確認されていない | 人が確認し、承認フロー（`quality_gates_ja.md`）で記録する |
+| `W-MANUAL-STALE` | 最終確認から `manual_stale_days` 超過 | 再確認する |
+| `W-VERIFIER` | `last_verified` があるのに `verified_by` がない | 確認者の名前を書く |
+| `W-DIGEST-MISSING` | 確認記録に `verified_digest` がない（何を確認したかが分からない） | 承認時に `reqctl.py digest <ID>` の値を書く。`human-review` では「要再確認」になり、`--check` が落ちる |
+| `W-DIGEST-CHANGED` | 確認したあとで要求文・制約・検証手段が変わった（`verified_digest` が一致しない） | 確認をやり直し、承認記録とあわせて確認情報を更新する。`human-review` では「要再確認」になり、`--check` が落ちる |
+| `W-METHOD` | `method` のない `acceptance` に確認情報（`last_verified` / `verified_by`）がある | `method` を書く。人の確認対象にしないなら確認情報を消す |
+| `W-ACCEPT-OBSERVABLE` | `acceptance` に `observable` がない | ユーザーが観測できる合格条件を書く |
 | `W-UNIT` | 同一 `subject` で単位が混在 | 単位を統一する。統一するまで数値矛盾は検出されない |
 
 ## 矛盾検出のしくみ

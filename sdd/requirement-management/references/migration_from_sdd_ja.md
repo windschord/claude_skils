@@ -161,7 +161,7 @@ requirements:
 ## 手順6: 検証と生成
 
 ```bash
-python3 scripts/reqctl.py validate --strict
+python3 scripts/reqctl.py validate --strict   # 人が確認する検証を持つなら --strict なし
 python3 scripts/reqctl.py generate
 ```
 
@@ -177,11 +177,16 @@ python3 scripts/reqctl.py generate
 
 ## 手順7: 旧ドキュメントの停止
 
-移行を終えて `validate --strict` が通ったら、旧ドキュメントの更新を止める。
+移行を終えて `validate --strict`（人が確認する検証を持つなら `--strict` なし）が通ったら、旧ドキュメントの更新を止める。
 
 1. `docs/sdd/requirements/index.md` の冒頭に移行済みの注記を入れる（または削除する）
-2. CI に `reqctl.py validate` を追加する（`assets/templates/ci_req_lint_template.yml`）
-3. プロジェクトの CLAUDE.md に「要求は `docs/requirements/` で管理する」と明記する
+2. CI に `reqctl.py validate` を追加する（簡易版は `assets/templates/ci_req_lint_template.yml`。品質ゲートを使うなら `references/quality_gates_ja.md` の導入手順に従い、簡易版は置かない）
+3. プロジェクトの CLAUDE.md に「要求は `docs/requirements/` で管理する」と明記する。
+   - CUEを使う場合は、`spec/schema.cue` を先に置く。
+   - 移行したYAML（`glossary.yaml` は含めず、そのまま残す）を1ファイルにまとめ、`cue import -p spec -o spec/requirements.cue <ファイル>` で取り込む。
+   - `policy` は、移行前に実効だった値（`glossary.yaml` など後から読む側が優先）を確認し、同じ値が生成後も有効になるよう `glossary.yaml` に集約する。
+   - 元の `<ドメイン>.yaml` を削除し、`cue export` で `requirements.yaml` を生成する。
+   - CLAUDE.md には「要求の正は `spec/`」と明記する。
 
 旧ドキュメントと新レジストリを**併存させたまま両方更新してはならない**。二重管理は必ずずれる。
 

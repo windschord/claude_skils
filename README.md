@@ -31,7 +31,7 @@ python3 scripts/package-skills.py   # dist/skills/<スキル名>.zip を生成
 | カテゴリ | スキル | 説明 |
 |---------|--------|------|
 | **SDD** | sdd-documentation | SDDオーケストレーター（4つの現行サブスキルを統括） |
-| | requirement-management | 要求・ストーリー・理由をYAMLレジストリで管理し、矛盾を機械検証（設計は永続化しない） |
+| | requirement-management | 要求・ストーリー・理由をレジストリで管理し、矛盾を機械検証。CIの品質ゲートで要求と実装のずれを検出（設計は永続化しない） |
 | | task-planning | AIエージェント向けタスク分解（デフォルト: GitHub Issue起票 / オプション: ファイル生成） |
 | | task-executing | タスク実行・逆順レビュー |
 | | sdd-troubleshooting | 問題分析・修正方針策定 |

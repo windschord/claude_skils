@@ -13,7 +13,7 @@
 
 ## ファイル構成
 
-`docs/requirements/` 配下の `*.yaml` / `*.yml` をすべて読み込んでマージする。`generated/` 配下は読み込まない。
+`docs/requirements/` 配下の `*.yaml` / `*.yml` をすべて読み込んでマージする（CUEありは `cue export` の出力 `requirements.yaml` の1ファイル＋ `glossary.yaml`）。`generated/` 配下は読み込まない。
 
 ファイル分割は自由。ドメイン単位（`auth.yaml`、`billing.yaml`）を推奨する。IDはファイルをまたいで一意でなければならない。
 
@@ -67,10 +67,22 @@
 
 | フィールド | 必須 | 説明 |
 |-----------|------|------|
-| `kind` | 必須 | `test` / `manual` / `metric` / `review` |
-| `ref` | 必須 | `test` の場合は `tests/test_auth.py::test_login` 形式。それ以外は手順名や監視クエリ |
+| `kind` | 必須 | `test` / `manual` / `metric` / `review` / `acceptance`（実起動の受入） |
+| `ref` | 必須 | `test` と、`method` を書かない `acceptance`（CIで自動実行する受入テスト）は、テストファイルを指す（`tests/test_auth.py::test_login` 形式）。それ以外（`manual`・`metric`・`review`、`method` を書いた `acceptance`）は手順名や監視クエリ |
 
-`kind: test` の `ref` は `validate --check-tests` で `::` より前のパスの実在を確認する。
+`acceptance` には `observable` を、人が確認する検証（`manual`、または `method` を書いた `acceptance`）には `method` / `last_verified` / `verified_by` / `verified_digest` を持たせる。`manual` の `method` は必須（未記入は `E-METHOD`）で、`last_verified` / `verified_by` の未記入は警告。`method` を書かない `acceptance` は、CIで自動実行する受入テストとして扱い、人の確認対象にしない。
+
+| フィールド | 説明 |
+|-----------|------|
+| `observable` | acceptance の合格条件。ユーザーが観測できる結果 |
+| `method` | `device`（実機）／`manual`（手動） |
+| `last_verified` | 最終確認日 `YYYY-MM-DD`。翌日までは許す（CIはUTCで、承認者のタイムゾーンとずれるため）。それより先の日付は `E-SCHEMA` |
+| `verified_by` | 確認者 |
+| `verified_digest` | 確認した対象の指紋（`reqctl.py digest <ID>` の値、16進12桁）。要求文・`measures`・`asserts`・`forbids` と、この検証手段の `kind`・`ref`・`method`・`observable` から作る。確認後にどれかが変わると一致しなくなり「要再確認」になる。YAMLに手で書くときは引用符で囲む（数字だけの値が数として読まれると `E-SCHEMA`） |
+
+`method` が不正なら `E-SCHEMA`、`manual` で未記入なら `E-METHOD`。`policy.manual_stale_days`（既定180）を超えた確認は期限切れとして警告する。
+
+`kind: test` と `method` を書かない `acceptance` の `ref` は、`validate --check-tests` と `trace` で `::` より前のパスの実在を確認する（無ければ `E-TESTMISS` / `E-TRACE-REFMISSING`）。人が確認する検証の手順名は確認しない。
 
 ## stories（ユーザーストーリー）
 
@@ -100,6 +112,13 @@
 | `ambiguous_words` | 「適切に」「適宜」ほか | 要求文に含めてはならない曖昧語のリスト |
 | `multi_value_keys` | `[]` | 複数値を取ってよい `asserts` のキー。ここに入れた key は値の食い違いを矛盾としない |
 | `stale_days` | `365` | `decided_at` からこの日数を超えると鮮度警告 |
+| `manual_stale_days` | `180` | 人が確認する検証の `last_verified` からこの日数を超えると期限切れ警告 |
+| `human_verifiers` | `[]` | `E-VERIFIER-AI` の判定から外す人名（AI・botに見える名前の人用） |
+| `trace_src` | `[src]` | `trace` で `--src` を省いたときに要求IDを探す実装フォルダ（glob 可） |
+| `trace_tests` | `[tests]` | `trace` で `--tests` を省いたときに要求IDを探すテストフォルダ・ファイル（glob 可。`**/*_test.go` など） |
+| `trace_exclude` | `[]` | `trace` で実装側から除くパス（glob 可）。`CHANGELOG.md`・`.github`・`.claude`・`docs`・`scripts/reqctl.py` と Markdown の文書（`*.md`。`README.md`・`CLAUDE.md` など）は常に除く |
+| `trace_inline_tests` | `false` | テストが実装と同じファイルにある言語（Rust など）で `true` にする。`trace_tests` のファイルも実装側に数える |
+| `canonical_files` | `[]`（検査しない） | 要求・ストーリーを置いてよいファイル（レジストリのルートからの相対パス）。CUEを正にするなら `[requirements.yaml]`。ほかのファイルにあると `E-NONCANONICAL` |
 
 ## 矛盾検出のための構造化フィールド
 

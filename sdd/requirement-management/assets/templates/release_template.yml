@@ -1,0 +1,73 @@
+# release-please によるリリース管理（Conventional Commits → リリース用PR → マージでタグ・リリース）
+# 配置: .github/workflows/release-please.yml
+# 前提: release-please-config.json / .release-please-manifest.json を置くこと。
+#       RELEASE_PLEASE_TOKEN（PATまたはGitHub Appのトークン）が必要。GITHUB_TOKEN で作ったPRは他のワークフローを起動しない。
+name: release-please
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch: # 期限切れなどでリリースが止まったとき、手で再実行する（確認記録を main に入れた push でも再判定される）
+
+jobs:
+  release-please:
+    # 手動実行は main からだけ（別ブランチのレジストリで判定して main にリリースを作るのを防ぐ）
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      # マージ済みで未リリースのリリース用PR（ラベル autorelease: pending）があれば、タグ・リリースを作る直前に
+      # 人の確認を判定し直す。リリース用PRのチェックは作成時・更新時の日付で判定するため、待機中に確認記録が
+      # 期限切れになってもPR側では再実行されない。ここで落ちたら、タグ・リリースは作られない。
+      # ラベルが残っているあいだは、以後の main への push でも毎回判定する（確認記録を直して main に入れると、
+      # その push で判定し直され、通ればタグ・リリースが作られる）
+      # 古い push の実行を再実行しても、その時点の main ではなく現在の main のレジストリで判定する
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # gh pr list --label は検索APIを使い、マージ直後は索引に載っていないことがあるため、一覧APIで数える
+          pending=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=closed&base=main&sort=updated&direction=desc&per_page=50" \
+            --jq '[.[] | select(.merged_at != null and any(.labels[]; .name == "autorelease: pending"))] | length')
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "$pending" -gt 0 ]; then
+            echo "gate=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.release.outputs.gate == 'true'
+        uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - if: steps.release.outputs.gate == 'true'
+        run: pip install pyyaml && python3 scripts/reqctl.py human-review --check
+      # GitHub Appを使う場合は、次のステップのコメントを外し、下の token を steps.app.outputs.token に変える
+      # - id: app
+      #   uses: actions/create-github-app-token@v1
+      #   with:
+      #     app-id: ${{ secrets.RELEASE_PLEASE_APP_ID }}
+      #     private-key: ${{ secrets.RELEASE_PLEASE_APP_KEY }}
+      - uses: googleapis/release-please-action@v4
+        with:
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+          # 判定しなかった実行ではタグ・リリースを作らない（リリース用PRの作成・更新だけ行う）。
+          # 一覧を取った直後にリリース用PRがマージされても、未判定のまま公開しないため。
+          # そのマージの push で始まる実行が判定し、通ればタグ・リリースを作る
+          skip-github-release: ${{ steps.release.outputs.gate != 'true' }}
+
+  # リリース用PRで、人の確認が済んでいることを必須にする（このジョブを必須チェックにする）
+  human-review-gate:
+    if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'release-please--')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - run: pip install pyyaml
+      - run: python3 scripts/reqctl.py human-review --check

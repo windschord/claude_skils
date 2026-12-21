@@ -33,8 +33,8 @@
 ```bash
 cd <プロジェクトルート>
 python3 scripts/reqctl.py next-id req              # 採番
-# docs/requirements/<ドメイン>.yaml に追記
-python3 scripts/reqctl.py validate --strict        # 検査
+# 正に追記（CUEありは spec/requirements.cue に書き、cue export ./spec --out yaml > docs/requirements/requirements.yaml）
+python3 scripts/reqctl.py validate --strict        # 検査（人が確認する検証を持つなら --strict なし）
 python3 scripts/reqctl.py generate                 # 生成物更新
 ```
 
@@ -59,9 +59,9 @@ python3 scripts/reqctl.py generate                 # 生成物更新
 1. impact <ID> を実行し、被依存要求・ストーリー・テストを把握する
 2. 変更提案レポートを作成する（assets/templates/change_proposal_template_ja.md）
 3. ★ ユーザー承認 ★
-4. YAMLを更新する。理由が変わったなら rationale.why も更新する
+4. 正（CUEありは `spec/`、なしはYAML）を更新する。CUEありは `cue export` で YAML を再生成する。理由が変わったなら rationale.why も更新する
    - 変更が既存の decided_at を無効にするなら decided_at も更新する
-5. validate --strict でエラー・警告をゼロにする
+5. validate でエラーをゼロにする（人が確認する検証を持たないプロジェクトは `--strict` で警告もゼロ）
 6. verification が指すテストの更新要否を判断し、必要なら実装側の変更をタスク化する
 7. generate → 差分をユーザーに提示
 ```
@@ -112,11 +112,11 @@ python3 scripts/reqctl.py generate                 # 生成物更新
 | 優先度の変更 | **必須** | 変更理由 |
 | 警告の解消（表現修正のみ） | 不要 | 差分 |
 
-承認が必須とされている操作を、承認なしに適用してはならない（追加と表現修正はこの限りではない）。承認待ちの間に他の作業を進めてよいが、YAMLは書き換えない。
+承認が必須とされている操作を、承認なしに適用してはならない（追加と表現修正はこの限りではない）。承認待ちの間に他の作業を進めてよいが、正（`spec/` またはYAML）は書き換えない。
 
 ## レジストリの分割
 
-1ファイルが300行を超えたらドメイン単位で分割する。分割は要求の内容を変えないため、`validate` の結果が分割前後で一致することを確認する。
+CUEなしの場合のみ、1ファイルが300行を超えたらドメイン単位で分割する（CUEありは `spec/requirements.cue` の1ファイルのまま）。分割は要求の内容を変えないため、`validate` の結果が分割前後で一致することを確認する。
 
 ```bash
 python3 scripts/reqctl.py validate --json > /tmp/before.json

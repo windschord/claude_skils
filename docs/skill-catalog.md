@@ -193,22 +193,34 @@ SDDタスク（GitHub Issue）を進めてください
 **成果物:**
 
 ```text
+spec/                        # CUEを使う場合の要求の正（使わない場合は作らない）
 docs/requirements/
 ├── glossary.yaml            # 用語集＋検査ポリシー
 ├── <ドメイン>.yaml           # 要求とユーザーストーリー
 └── generated/               # 自動生成（手で編集しない）
     ├── index.md             # 全要求一覧＋墓標
     ├── traceability.md      # ストーリー→要求→検証 マトリクス
-    └── graph.md             # Mermaid関係グラフ
+    ├── graph.md             # Mermaid関係グラフ
+    └── human_review.md      # 人の判断が要る箇所の一覧
 ```
 
 **検証コマンド:**
 
 ```bash
-python3 scripts/reqctl.py validate --strict --check-tests   # 矛盾・欠落の検出
+python3 scripts/reqctl.py validate --strict --check-tests   # 矛盾・欠落の検出（人が確認する検証を持つなら --strict なし）
 python3 scripts/reqctl.py impact REQ-0002                   # 変更前の影響範囲確認
 python3 scripts/reqctl.py generate                          # 生成物の更新
 ```
+
+**要求と実装のずれの検出（品質ゲート）:**
+
+```bash
+python3 scripts/reqctl.py trace                           # 実装漏れ・テスト漏れ・要求外の参照（対象は policy.trace_src / trace_tests）
+python3 scripts/reqctl.py human-review --check            # 未確認・確認者なし・期限切れ・日付不正・要再確認・確認者不正があれば失敗
+python3 scripts/reqctl.py digest REQ-0001                 # 実機確認の承認時に記録する、確認対象の指紋
+```
+
+CIで、仕様検証（段1）を先に実行し、通ったら再生成の差分ゼロ・要求IDトレース・受入・契約テスト・形式検証（`spec/model/` の変更時＋毎晩の全体検証）を並列で実行し、ブランチ保護で必須にします。要求の欠落と検証不能は機械で確定できないため、「人の判断が要る箇所の一覧」として出力し、人が承認します。PR・Issueテンプレート、ブランチ戦略、リリースバージョン管理の既定も同梱しています。詳細は `sdd/requirement-management/references/quality_gates_ja.md` と `branch_release_ja.md`。
 
 数値制約の充足不能（例: 同じ指標に「2秒以内」と「5秒以上」）、事実主張の食い違い、依存の循環、廃止済み要求への参照、検証手段の欠落などをCIで検出し、マージを阻止できます。
 

@@ -1,0 +1,131 @@
+# 要求充足の品質ゲート（段1だけ先に実行し、通ったら段2〜5を並列で実行する）
+# 配置: .github/workflows/quality-gates.yml
+# 使い方: 段4・段5の run を、プロジェクトのコマンドに差し替える。
+#         ブランチ保護で stage1〜stage4 と、残した場合だけ stage5-formal を必須チェックにする（human-review-nightly は除く）。
+#         spec/model/ を使わない（形式検証をしない）プロジェクトは、stage5 を消す（消したジョブを必須チェックに登録すると、全PRがマージできなくなる）。
+name: quality-gates
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 17 * * *" # 毎晩（UTC 17:00 = 日本時間 翌2:00）に全体を検証する
+
+jobs:
+  stage1-spec:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - run: pip install pyyaml # CUEなしのときの reqctl.py 用
+      # CUEを使うプロジェクト（spec/ が正）。CUEなしなら、次の setup-cue と cue vet の2ステップを
+      # `python3 scripts/reqctl.py validate --check-tests` の1ステップに差し替える
+      - uses: cue-lang/setup-cue@v1.0.1
+        with: { version: "v0.18.1" } # 固定する（出力形式の変更で段2が落ちるのを防ぐ）
+      - run: cue vet -c ./spec/...
+
+  stage2-regenerate:
+    needs: stage1-spec # 段2〜5は互いに独立（並列）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - run: pip install pyyaml
+      - uses: cue-lang/setup-cue@v1.0.1
+        with: { version: "v0.18.1" } # 固定する（出力形式の変更で段2が落ちるのを防ぐ）
+      # spec/ からの再生成（CUEなしなら setup-cue と cue export の2ステップを消す。次の正本チェックは spec/ がないと自動で省略される）。
+      # Gherkin/OpenAPI等の生成コマンドもここに足す
+      - name: 要求の正本が spec/ だけであること（旧YAMLの残りを検出。サブフォルダと .yml も対象）
+        if: hashFiles('spec/**/*.cue') != ''
+        run: |
+          extra=$(find docs/requirements -path docs/requirements/generated -prune -o \( -name '*.yaml' -o -name '*.yml' \) -print 2>/dev/null \
+            | grep -v -e '^docs/requirements/requirements.yaml$' -e '^docs/requirements/glossary.yaml$' || true)
+          if [ -n "$extra" ]; then echo "spec/ 以外に要求YAMLがあります（削除してください）:"; echo "$extra"; exit 1; fi
+      - run: cue export ./spec --out yaml > docs/requirements/requirements.yaml
+      - run: python3 scripts/reqctl.py validate --check-tests
+      - run: python3 scripts/reqctl.py generate
+      - name: 生成物に差分がないこと（未コミットの新規ファイルも検出する）
+        run: |
+          for p in docs/requirements tests/acceptance/features tests/contract; do
+            [ -e "$p" ] && git add -N "$p"
+          done
+          git diff --exit-code HEAD -- docs/requirements tests/acceptance/features tests/contract
+
+  stage3-trace:
+    needs: stage1-spec
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - run: pip install pyyaml
+      # 段2とは独立に、必要な生成物をこのジョブ内で作る（CUEなしなら setup-cue と cue export の2ステップを消す）
+      - uses: cue-lang/setup-cue@v1.0.1
+        with: { version: "v0.18.1" } # 固定する（出力形式の変更で段2が落ちるのを防ぐ）
+      - run: cue export ./spec --out yaml > docs/requirements/requirements.yaml
+      # 検査するフォルダは glossary.yaml の policy.trace_src / trace_tests に書く（手元の実行と同じ設定を使うため）
+      - run: python3 scripts/reqctl.py trace
+
+  stage4-acceptance:
+    needs: stage1-spec
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # 生成したGherkin／OpenAPIでの受入・契約テスト。実アプリを起動して実行する。
+      # 生成物が必要なら、段2とは独立に、このジョブ内で生成してから実行する。
+      # 実起動の受入テストがない案件（組み込みなど）は、既存のテスト（ホストテストなど）の実行に差し替える。
+      #   例: - run: components/foo/test/run_host_test.sh
+      #   その場合、実機でしか確かめられない合格条件は kind: acceptance ＋ method: device で人の確認に回す。
+      #   既存のCIで同じテストを実行しているなら、二重実行になる点に注意（どちらか一方を必須チェックにする）
+      - run: |
+          echo "TODO 受入・契約テストのコマンドに差し替える"
+          exit 1
+
+  # 段5: 状態遷移・業務ルールを定義したCUE（spec/model/）が変わったPRでだけ実行する。
+  #      夜間（schedule）は、変更の有無にかかわらず全体を検証する。
+  #      ジョブ自体は毎回走り、対象外のPRでは手順を省略して成功にする（必須チェックが保留のままにならない）。
+  stage5-formal:
+    needs: stage1-spec
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v4
+      - id: scope
+        if: github.event_name != 'schedule'
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            model:
+              - 'spec/model/**'
+              - 'spec/formal/**'
+      - id: run
+        run: |
+          if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ steps.scope.outputs.model }}" = "true" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.run.outputs.run == 'true'
+        # Alloy / TLA+ の検証コマンドに差し替える（全体検証）。差し替えるまで失敗する雛形
+        run: |
+          echo "TODO Alloy / TLA+ の検証コマンドに差し替える"
+          exit 1
+
+  # 夜間と main への push で、人の確認記録が後から悪くなったもの（期限切れ・要再確認・確認者不正など）を検査する。
+  # 確認待ち（未確認）は普段の状態なので、ここでは落とさない（リリース用PRとタグ直前の判定で止める）。必須チェックにはしない。
+  # release-please を置かないリポジトリでは、CIがこれを判定するのはここだけ。落ちたら承認フロー（quality_gates_ja.md）で確認し直す。
+  # GitHub は公開リポジトリに60日動きがないと夜間実行を止めるため、main への push でも実行する（作業を再開すれば判定される）
+  human-review-nightly:
+    if: github.event_name == 'schedule' || github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - run: pip install pyyaml
+      - run: python3 scripts/reqctl.py human-review --check --allow-unconfirmed

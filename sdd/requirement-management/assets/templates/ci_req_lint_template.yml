@@ -28,6 +28,7 @@ jobs:
         run: pip install pyyaml
 
       # 矛盾・欠落があればここで失敗させる（マージ阻止）
+      # 人が確認する検証（manual、または method を書いた acceptance）を持つなら --strict を外す
       - name: Validate requirements
         run: python3 scripts/reqctl.py validate --strict --check-tests
 

@@ -3,10 +3,14 @@
 
 サブコマンド:
   validate  レジストリの構造・参照・矛盾を検査する
-  generate  index.md / traceability.md / graph.md を生成する
+  generate  index.md / traceability.md / graph.md / human_review.md を生成する
   impact    指定IDの影響範囲（依存・被依存・ストーリー・検証）を出力する
   next-id   次に採番すべきIDを出力する
   stats     要求・ストーリーの件数サマリを出力する
+  trace     コード・テスト内の要求ID参照を突合する（未実装の要求／存在しない要求への参照）
+  human-review  人の判断が要る箇所（未確認の手動検証・期限切れ・要求欠落の疑い）を一覧化する
+  digest    人が確認する検証手段ごとの確認対象の指紋（verified_digest に書く値）を出力する
+  version   このスクリプトの版を出力する（スキル側との版ずれの確認用）
 
 依存: PyYAML のみ（それ以外は標準ライブラリ）
 """
@@ -16,6 +20,7 @@ from __future__ import annotations
 import argparse
 import datetime
 import difflib
+import hashlib
 import json
 import math
 import re
@@ -32,6 +37,8 @@ except ImportError:  # pragma: no cover
 # 定数
 # --------------------------------------------------------------------------
 
+REQCTL_VERSION = "1.1.0"  # スキルの requirement-management の版と揃える
+
 REQ_ID_RE = re.compile(r"^REQ-\d{3,}$")
 US_ID_RE = re.compile(r"^US-\d{3,}$")
 
@@ -39,7 +46,24 @@ REQ_TYPES = {"functional", "quality", "constraint"}
 REQ_STATUS = {"draft", "active", "deprecated", "superseded"}
 REQ_PRIORITY = {"must", "should", "could", "wont"}
 STORY_STATUS = {"draft", "active", "done", "dropped"}
-VERIFY_KINDS = {"test", "manual", "review", "metric"}
+VERIFY_KINDS = {"test", "manual", "review", "metric", "acceptance"}
+VERIFY_METHODS = {"device", "manual"}
+MANUAL_KINDS = {"manual", "acceptance"}  # 手動・実起動の検証手段
+
+
+def needs_human(v: dict) -> bool:
+    """人の確認（最終確認日・確認者）が要る検証手段か.
+
+    manual は常に人の確認が要る。acceptance は method（device / manual）を書いたときだけ人の確認が要り、
+    書いていなければCIで自動実行する受入テストとして扱う。
+    """
+    return v.get("kind") == "manual" or (v.get("kind") == "acceptance" and v.get("method") is not None)
+DEFAULT_MANUAL_STALE_DAYS = 180
+FUTURE_GRACE_DAYS = 1  # CI（UTC）と承認者のタイムゾーンのずれを許す日数
+AI_VERIFIER_RE = re.compile(
+    r"claude|anthropic|fable|opus|sonnet|haiku|copilot|gpt|openai|codex|gemini|cursor|devin|jules|"
+    r"assistant|ai[-_ ]?agent|\[bot\]|dependabot|(^|[-_ ])bot($|[-_ ])",
+    re.IGNORECASE)
 OPS = {"<", "<=", ">", ">=", "==", "!="}
 
 LIVE_STATUS = {"draft", "active"}  # 生きている要求
@@ -92,6 +116,7 @@ class Registry:
         self.sources: dict[str, str] = {}  # ID -> 定義元ファイル
         self.load_errors: list[tuple[str, str]] = []
         self.type_errors: list[dict] = []  # 型不正（正規化時に検出）
+        self.root: Path = Path(".")
 
     def story_reqs(self, sid: str, live_only: bool = True) -> list[str]:
         """ストーリーに紐付く要求IDを要求側の stories から導出する（唯一の正）."""
@@ -120,6 +145,7 @@ class Registry:
 def load_registry(root: Path) -> Registry:
     """root 配下の YAML を再帰的に読み込んでマージする（generated/ は除外）."""
     reg = Registry()
+    reg.root = root
     if not root.exists():
         reg.load_errors.append((str(root), "ディレクトリが存在しません"))
         return reg
@@ -131,7 +157,7 @@ def load_registry(root: Path) -> Registry:
     for path in files:
         try:
             data = yaml.safe_load(path.read_text(encoding="utf-8"))
-        except yaml.YAMLError as exc:
+        except (yaml.YAMLError, ValueError) as exc:
             reg.load_errors.append((str(path), f"YAMLパースエラー: {exc}"))
             continue
         if data is None:
@@ -257,14 +283,22 @@ def normalize_policy(reg: "Registry") -> None:
     """
     policy = reg.policy
 
-    value = policy.get("stale_days")
-    if value is not None and (not isinstance(value, int) or isinstance(value, bool)):
+    for key in ("stale_days", "manual_stale_days"):
+        value = policy.get(key)
+        if key in policy and (value is None or not isinstance(value, int) or isinstance(value, bool)):
+            reg.type_errors.append(finding(
+                LEVEL_ERROR, "E-SCHEMA", "policy",
+                f"{key} は整数である必要があります（実際: {type(value).__name__}）"))
+            policy.pop(key)
+
+    if "trace_inline_tests" in policy and not isinstance(policy["trace_inline_tests"], bool):
         reg.type_errors.append(finding(
             LEVEL_ERROR, "E-SCHEMA", "policy",
-            f"stale_days は整数である必要があります（実際: {type(value).__name__}）"))
-        policy.pop("stale_days")
+            f"trace_inline_tests は true / false である必要があります（実際: {type(policy['trace_inline_tests']).__name__}）"))
+        policy.pop("trace_inline_tests")
 
-    for field in ("multi_value_keys", "ambiguous_words"):
+    for field in ("multi_value_keys", "ambiguous_words", "human_verifiers",
+                  "canonical_files", "trace_src", "trace_tests", "trace_exclude"):
         value = policy.get(field)
         if value is None:
             continue
@@ -292,6 +326,77 @@ def normalize_registry(reg: "Registry") -> None:
         reg.type_errors += _normalize(term, name, ("aliases",), (), ("name", "definition"))
 
 
+def check_canonical(reg: Registry) -> list[dict]:
+    """policy.canonical_files 以外のファイルにある要求・ストーリーを検出する（正本の境界）.
+
+    CUEを正にするプロジェクトでは、`cue export` が作る requirements.yaml だけを要求の置き場にする。
+    旧YAMLなどに要求が残ると、正本から消した要求を下流（trace・リリースゲート）が使い続けるため、エラーにする。
+    """
+    allowed = reg.policy.get("canonical_files")
+    if not allowed:
+        return []
+    allowed = set(allowed)
+    out = []
+    for item_id, src in sorted(reg.sources.items()):
+        if item_id not in reg.requirements and item_id not in reg.stories:
+            continue
+        try:
+            rel = Path(src).relative_to(reg.root).as_posix()
+        except ValueError:
+            rel = src
+        if rel not in allowed:
+            out.append(finding(LEVEL_ERROR, "E-NONCANONICAL", item_id,
+                               f"正本（policy.canonical_files: {sorted(allowed)}）以外のファイルにあります: {rel}",
+                               "正本（CUEありは spec/）へ移すか、廃止するなら正本で deprecated にしてから旧ファイルを削除する"))
+    return out
+
+
+def verification_digest(r: dict, v: dict) -> str:
+    """人が確認する検証手段の確認対象の指紋を返す.
+
+    要求文・数値制約・事実主張・禁止事項と、検証手段の種別・参照・方法・観測結果から作る。
+    どれかが変わると値が変わり、以前の確認記録はその対象を確かめたものではなくなる。
+    """
+    target = {
+        "statement": r.get("statement"),
+        "measures": r.get("measures"),
+        "asserts": r.get("asserts"),
+        "forbids": r.get("forbids"),
+        "kind": v.get("kind"),
+        "ref": v.get("ref"),
+        "method": v.get("method"),
+        "observable": v.get("observable"),
+    }
+    raw = json.dumps(_digest_normalize(target), ensure_ascii=False, sort_keys=True, default=str)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:12]
+
+
+def _digest_normalize(x):
+    """指紋用に値を決定的な形へそろえる.
+
+    YAML のマップは文字列以外のキー（数・真偽値など）を持てる。文字列と混ざると json.dumps の
+    sort_keys が比較できずに止まるため、文字列以外のキーだけ型名付きの文字列にする
+    （文字列キーだけのマップは元の形のままなので、既存の指紋は変わらない）。
+    """
+    if isinstance(x, dict):
+        return {
+            (k if isinstance(k, str) else f"<{type(k).__name__}>{k!r}"): _digest_normalize(v)
+            for k, v in x.items()
+        }
+    if isinstance(x, (list, tuple)):
+        return [_digest_normalize(v) for v in x]
+    return x
+
+
+def digest_state(r: dict, v: dict) -> str:
+    """確認記録と確認対象の対応を返す: ok / missing（verified_digest なし）/ changed（対象が変わった）."""
+    recorded = v.get("verified_digest")
+    if recorded is None or recorded == "":
+        return "missing"
+    # 文字列以外（引用符なしの数字が数として読まれたもの）は一致させない。validate は E-SCHEMA を出す
+    return "ok" if isinstance(recorded, str) and recorded == verification_digest(r, v) else "changed"
+
+
 # --------------------------------------------------------------------------
 # 検査: 構造
 # --------------------------------------------------------------------------
@@ -301,7 +406,7 @@ def check_schema(reg: Registry) -> list[dict]:
     out = []
     for rid, r in reg.requirements.items():
         if not REQ_ID_RE.match(rid):
-            out.append(finding(LEVEL_ERROR, "E-IDFMT", rid, "要求IDの書式が不正です（REQ-0001 形式）"))
+            out.append(finding(LEVEL_ERROR, "E-IDFMT", rid, "要求IDの書式が不正です（REQ- と3桁以上の数字の形式）"))
 
         for field in ("title", "statement", "type", "status", "priority"):
             if not r.get(field):
@@ -386,6 +491,8 @@ def check_rationale(reg: Registry) -> list[dict]:
 
 def _parse_date(value) -> datetime.date:
     """YAMLの日付値を date に変換する（不正なら ValueError）."""
+    if isinstance(value, datetime.datetime):
+        return value.date()
     if isinstance(value, datetime.date):
         return value
     return datetime.datetime.strptime(str(value), "%Y-%m-%d").date()
@@ -760,10 +867,11 @@ def check_coverage(reg: Registry, check_tests: bool, repo_root: Path) -> list[di
                                "どのユーザーストーリーにも紐付いていない機能要求です"))
         if check_tests:
             for v in r.get("verification") or []:
-                if not isinstance(v, dict) or v.get("kind") != "test":
+                if not isinstance(v, dict) or not (
+                        v.get("kind") == "test" or (v.get("kind") == "acceptance" and not needs_human(v))):
                     continue
                 ref = str(v.get("ref") or "")
-                path = repo_root / ref.split("::", 1)[0]
+                path = repo_root / ref.split("::", 1)[0].strip()
                 if not path.exists():
                     out.append(finding(LEVEL_ERROR, "E-TESTMISS", rid,
                                        f"verification が指すテストファイルが存在しません: {ref}"))
@@ -775,6 +883,73 @@ def check_coverage(reg: Registry, check_tests: bool, repo_root: Path) -> list[di
             out.append(finding(LEVEL_ERROR, "E-ORPHAN-US", sid,
                                "受入条件となる有効な要求が1件もありません",
                                "このストーリーを満たす要求に stories: [<このID>] を追加してください"))
+    return out
+
+
+def check_verification_meta(reg: Registry) -> list[dict]:
+    """実起動受入・手動検証のメタ情報（観測結果・種別・最終確認日・確認者）を検査する."""
+    out = []
+    stale = int(reg.policy.get("manual_stale_days", DEFAULT_MANUAL_STALE_DAYS))
+    human_ok = set(reg.policy.get("human_verifiers") or [])
+    for rid, r in reg.requirements.items():
+        if r.get("status") != "active":
+            continue
+        for v in r.get("verification") or []:
+            if not isinstance(v, dict) or not isinstance(v.get("kind"), str) or v.get("kind") not in MANUAL_KINDS:
+                continue
+            ref, kind = v.get("ref"), v["kind"]
+            if kind == "acceptance" and not v.get("observable"):
+                out.append(finding(LEVEL_WARN, "W-ACCEPT-OBSERVABLE", rid,
+                                   f"acceptance({ref}) に observable（ユーザーが観測できる合格条件）がありません"))
+            method = v.get("method")
+            if method is not None and (not isinstance(method, str) or method not in VERIFY_METHODS):
+                out.append(finding(LEVEL_ERROR, "E-SCHEMA", rid, f"method が不正です: {method!r}（許容: {sorted(VERIFY_METHODS)}）"))
+                continue
+            who = v.get("verified_by")
+            if who and str(who) not in human_ok and AI_VERIFIER_RE.search(str(who)):
+                out.append(finding(LEVEL_ERROR, "E-VERIFIER-AI", rid,
+                                   f"verified_by が人ではありません: {who}",
+                                   "実機・手動の確認は人が行う。人名が誤判定されたときは policy.human_verifiers に登録する"))
+            if not needs_human(v):
+                if kind == "acceptance" and (v.get("last_verified") or who):
+                    out.append(finding(LEVEL_WARN, "W-METHOD", rid,
+                                       f"acceptance({ref}) に確認情報があるが method がない（人の確認対象にするなら method を書く）"))
+                continue
+            if method is None:
+                out.append(finding(LEVEL_ERROR, "E-METHOD", rid, f"{kind}({ref}) に method（device / manual）がありません（manual は必須）"))
+            last = v.get("last_verified")
+            if not last:
+                out.append(finding(LEVEL_WARN, "W-UNCONFIRMED", rid,
+                                   f"{kind}({ref}) は一度も確認されていません（last_verified 未記入）"))
+                continue
+            try:
+                age = (datetime.date.today() - _parse_date(last)).days
+            except ValueError:
+                out.append(finding(LEVEL_ERROR, "E-SCHEMA", rid,
+                                   f"last_verified の日付書式が不正です: {last}（YYYY-MM-DD）"))
+                continue
+            if age < -FUTURE_GRACE_DAYS:
+                out.append(finding(LEVEL_ERROR, "E-SCHEMA", rid, f"last_verified が未来の日付です: {last}"))
+                continue
+            if not who:
+                out.append(finding(LEVEL_WARN, "W-VERIFIER", rid, f"{kind}({ref}) に verified_by（確認者）がありません"))
+            if "verified_digest" in v and v["verified_digest"] is not None and not isinstance(v["verified_digest"], str):
+                out.append(finding(LEVEL_ERROR, "E-SCHEMA", rid,
+                                   f"verified_digest は文字列である必要があります（実際: {type(v['verified_digest']).__name__}）",
+                                   "YAMLでは引用符で囲む（例: verified_digest: \"012345670123\"）。数字だけの値は数として読まれる"))
+                continue
+            state = digest_state(r, v)
+            if state == "missing":
+                out.append(finding(LEVEL_WARN, "W-DIGEST-MISSING", rid,
+                                   f"{kind}({ref}) の確認記録に verified_digest がなく、何を確認したかが分かりません",
+                                   "承認時に `reqctl.py digest <ID>` の値を verified_digest に書く"))
+            elif state == "changed":
+                out.append(finding(LEVEL_WARN, "W-DIGEST-CHANGED", rid,
+                                   f"{kind}({ref}) は確認したあとで要求文・制約・検証手段が変わっています（要再確認）",
+                                   "実機・手動の確認をやり直し、承認記録とあわせて last_verified / verified_by / verified_digest を更新する"))
+            if age > stale:
+                out.append(finding(LEVEL_WARN, "W-MANUAL-STALE", rid,
+                                   f"{kind}({ref}) の最終確認から {age} 日経過しています（しきい値 {stale} 日）"))
     return out
 
 
@@ -797,6 +972,8 @@ def run_validate(reg: Registry, check_tests: bool, repo_root: Path) -> list[dict
     findings += check_quality(reg)
     findings += check_duplicates(reg)
     findings += check_coverage(reg, check_tests, repo_root)
+    findings += check_verification_meta(reg)
+    findings += check_canonical(reg)
     order = {LEVEL_ERROR: 0, LEVEL_WARN: 1, LEVEL_INFO: 2}
     findings.sort(key=lambda f: (order.get(f["level"], 9), f["code"], f["target"]))
     return findings
@@ -939,16 +1116,243 @@ def gen_graph(reg: Registry) -> str:
 
 
 def run_generate(reg: Registry, out_dir: Path) -> list[Path]:
-    """生成物3種を書き出し、書き込んだパスを返す."""
+    """生成物4種を書き出し、書き込んだパスを返す."""
     out_dir.mkdir(parents=True, exist_ok=True)
     written = []
     for name, content in (("index.md", gen_index(reg)),
                           ("traceability.md", gen_traceability(reg)),
-                          ("graph.md", gen_graph(reg))):
+                          ("graph.md", gen_graph(reg)),
+                          ("human_review.md", gen_human_review(reg))):
         path = out_dir / name
         path.write_text(content, encoding="utf-8")
         written.append(path)
     return written
+
+
+# --------------------------------------------------------------------------
+# human-review（人の判断が要る箇所）
+# --------------------------------------------------------------------------
+
+def collect_human_items(reg: Registry, today: datetime.date | None = None) -> list[tuple[str, str, str]]:
+    """機械では判定できない箇所を (分類, 対象, 内容) で返す.
+
+    today を渡したときだけ期限切れを含める（generated/ の再生成結果を日付に依存させないため）。
+    """
+    stale = int(reg.policy.get("manual_stale_days", DEFAULT_MANUAL_STALE_DAYS))
+    items: list[tuple[str, str, str]] = []
+    for rid, r in sorted(reg.requirements.items()):
+        if r.get("status") == "draft":
+            items.append(("要求の確定待ち", rid, "draft のまま。active にするか判断が必要"))
+        if r.get("status") != "active":
+            continue
+        if r.get("type") == "functional" and not r.get("stories"):
+            items.append(("要求欠落の疑い", rid, "どのストーリーにも紐付かない機能要求。要るのか、ストーリーが欠けているのか"))
+        for v in r.get("verification") or []:
+            if not isinstance(v, dict):
+                continue
+            kind, ref = v.get("kind"), v.get("ref")
+            if not isinstance(kind, str):
+                continue
+            if kind in {"review", "metric"}:
+                items.append(("検証手段の確認", rid, f"{kind}({ref}) 形だけでなく、要求を確かめる手段になっているか"))
+            if not needs_human(v):
+                continue
+            how = f"{kind}({ref}, {v.get('method') or '種別未記入'})"
+            method = v.get("method")
+            if method is None or not isinstance(method, str) or method not in VERIFY_METHODS:
+                items.append(("確認者不正", rid, f"{how} method（device / manual）がない、または不正"))
+                continue
+            vb = v.get("verified_by")
+            if vb and str(vb) not in set(reg.policy.get("human_verifiers") or []) and AI_VERIFIER_RE.search(str(vb)):
+                items.append(("確認者不正", rid, f"{how} verified_by が人ではない: {vb}"))
+                continue
+            last = v.get("last_verified")
+            if not last:
+                items.append(("未確認", rid, f"{how} 未確認"))
+                continue
+            who = v.get("verified_by")
+            if not who:
+                items.append(("確認者なし", rid, f"{how} 最終確認 {last} だが確認者が未記入"))
+                who = "確認者不明"
+            try:
+                age = (today - _parse_date(last)).days if today else None
+            except ValueError:
+                items.append(("日付不正", rid, f"{how} last_verified={last}"))
+                continue
+            if age is not None and age < -FUTURE_GRACE_DAYS:
+                items.append(("日付不正", rid, f"{how} last_verified={last} は未来の日付"))
+                continue
+            if age is not None and age > stale:
+                items.append(("期限切れ", rid, f"{how} 最終確認 {last}（{who}）から {age} 日"))
+                continue
+            state = digest_state(r, v)
+            if state == "missing":
+                items.append(("要再確認", rid, f"{how} 確認記録に verified_digest がなく、何を確認したかが分からない"))
+            elif state == "changed":
+                items.append(("要再確認", rid, f"{how} 最終確認 {last}（{who}）のあとで要求文・制約・検証手段が変わった"))
+    for sid, s in sorted(reg.stories.items()):
+        if s.get("status") != "dropped" and not reg.story_reqs(sid):
+            items.append(("要求欠落の疑い", sid, "ストーリーを満たす要求がない"))
+    return items
+
+
+def gen_human_review(reg: Registry, today: datetime.date | None = None) -> str:
+    """人の判断が要る箇所の一覧を Markdown で生成する."""
+    items = collect_human_items(reg, today)
+    lines = ["# 人の判断が要る箇所（自動生成 / 手で編集しないこと）", "",
+             "要求の欠落と検証不能は機械で確定できないため、ここに挙げた項目を人が確認・承認する。", "",
+             "| 分類 | 対象 | 内容 |", "|------|------|------|"]
+    lines += [f"| {c} | {t} | {d} |" for c, t, d in items] or ["| - | - | なし |"]
+    return "\n".join(lines) + "\n"
+
+
+def run_human_review(reg: Registry, check: bool, allow_unconfirmed: bool = False) -> int:
+    """期限切れを含めた一覧を表示する。--check で未確認・確認者なし・期限切れ・日付不正・要再確認・確認者不正があれば exit 1.
+
+    allow_unconfirmed（--allow-unconfirmed）は「未確認」だけを失敗にしない。確認待ちは普段の状態なので、
+    夜間・main への push の検査では、確認済みの記録が後から悪くなったもの（期限切れ・要再確認など）だけで落とす。
+    """
+    items = collect_human_items(reg, datetime.date.today())
+    print(gen_human_review(reg, datetime.date.today()), end="")
+    blocking = {"未確認", "確認者なし", "期限切れ", "日付不正", "要再確認", "確認者不正"}
+    if allow_unconfirmed:
+        blocking.discard("未確認")
+    return 1 if check and any(c in blocking for c, _, _ in items) else 0
+
+
+# --------------------------------------------------------------------------
+# trace（要求ID参照の突合）
+# --------------------------------------------------------------------------
+
+TRACE_ID_RE = re.compile(r"(?<![A-Za-z0-9])REQ[-_](\d{3,})(?!\d)")  # 「REQ-」＋数字と、識別子用の「REQ_」＋数字
+# 実装側から既定で除く（要求IDを書くが実装ではないもの）。policy.trace_exclude（glob）で足せる
+TRACE_DEFAULT_EXCLUDE = ["CHANGELOG.md", ".github", ".claude", "docs", "scripts/reqctl.py"]
+# 文書（README.md・CLAUDE.md・計画メモなど）は、どこにあっても実装側に数えない
+TRACE_DOC_SUFFIXES = {".md", ".markdown"}
+TRACE_SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", "dist", "build", "generated"}
+
+
+def expand_paths(entries: list[str]) -> list[Path]:
+    """パスの並びを展開する（`*` などを含むものは glob。`**` も使える）."""
+    out: list[Path] = []
+    for e in entries:
+        if any(c in e for c in "*?["):
+            out += sorted(Path(".").glob(e))
+        else:
+            out.append(Path(e))
+    return out
+
+
+def scan_req_refs(paths: list[Path]) -> dict[str, set[str]]:
+    """指定ディレクトリ配下のテキストファイルから REQ-ID の参照元を集める."""
+    refs: dict[str, set[str]] = {}
+    for base in paths:
+        files = [base] if base.is_file() else [
+            f for f in base.rglob("*")
+            if f.is_file() and not (set(f.relative_to(base).parts[:-1]) & TRACE_SKIP_DIRS)]
+        for f in sorted(files):
+            try:
+                text = f.read_text(encoding="utf-8")
+            except (UnicodeDecodeError, OSError):
+                continue
+            for num in set(TRACE_ID_RE.findall(text)):
+                rid = f"REQ-{num}"
+                refs.setdefault(rid, set()).add(str(f))
+    return refs
+
+
+def _ref_file(ref) -> Path | None:
+    """verification.ref（`path::名前` または `path`）からファイルのパスを取り出す."""
+    if not isinstance(ref, str) or not ref.strip():
+        return None
+    path = Path(ref.split("::", 1)[0].strip())
+    return path if path.is_file() else None
+
+
+def _under(path: Path, bases: list[Path]) -> bool:
+    """path が bases のどれかの配下（またはそのもの）か."""
+    target = path.resolve()
+    for base in bases:
+        b = base.resolve()
+        if target == b or b in target.parents:
+            return True
+    return False
+
+
+def run_trace(reg: Registry, src: list[Path], tests: list[Path],
+              exclude: list[Path] | None = None, inline_tests: bool = False) -> int:
+    """要求とコード・テストの対応を突合し、漏れと要求外の参照を報告する.
+
+    検査の単位は要求ID。--src のどこかに一度でもIDがあれば、その要求は実装ありとみなす（実装箇所ごとの
+    IDの有無は見ない）。テスト側は、--tests のどこかにIDがあることに加えて、verification に登録した
+    テストファイル（--tests 配下のもの）にそのIDがあることも確かめる。
+    """
+    missing = [str(p) for p in src if not p.exists()]
+    if not src or missing:
+        sys.stderr.write(f"--src（または policy.trace_src）のパスが存在しません: {', '.join(missing) or '当てはまるパスなし'}\n")
+        return 3
+    # テスト側は、自動テスト（test、または method のない acceptance）で検証する有効な要求があるときだけ必須にする。
+    # 人の確認だけで検証するリポジトリや、要求（draft）だけを先に入れた最初のPRでは、テスト用フォルダがまだ無くてよい
+    # （git は空フォルダを記録しないので、手元で作った空の tests/ はCIのチェックアウトに無い）
+    needs_tests = any(
+        r.get("status") == "active" and r.get("type") != "constraint" and any(
+            isinstance(v, dict) and (v.get("kind") == "test" or (v.get("kind") == "acceptance" and not needs_human(v)))
+            for v in r.get("verification") or [])
+        for r in reg.requirements.values())
+    missing_tests = [str(p) for p in tests if not p.exists()]
+    if needs_tests and (not tests or missing_tests):
+        sys.stderr.write(f"--tests（または policy.trace_tests）のパスが存在しません: {', '.join(missing_tests) or '当てはまるパスなし'}\n")
+        return 3
+    tests = [p for p in tests if p.exists()]
+    # 実装側から、テスト（--tests）とレジストリ自体（--dir・spec/）と、要求IDを書くが実装ではないもの
+    # （CHANGELOG.md・.github/・.claude/・docs/・reqctl.py・Markdown の文書・policy.trace_exclude）を除く。
+    # --src が --tests を含む構成（components/ と components/*/test/ など）で、テストのIDが実装として数えられるのを防ぐ。
+    # テストが実装と同じファイルにある言語（Rust のインラインテストなど）は policy.trace_inline_tests: true にし、
+    # テストのファイルも実装側に数える（その場合、テストだけにIDがあっても実装ありとみなされる）
+    excluded = [reg.root, Path("spec")] + list(exclude or [])
+    if not inline_tests:
+        excluded += list(tests)
+    code_refs = {
+        rid: kept for rid, files in scan_req_refs(src).items()
+        if (kept := {f for f in files
+                     if Path(f).suffix.lower() not in TRACE_DOC_SUFFIXES and not _under(Path(f), excluded)})
+    }
+    test_refs = scan_req_refs(tests)
+    findings = []
+    for rid, r in sorted(reg.requirements.items()):
+        if r.get("status") != "active" or r.get("type") == "constraint":
+            continue
+        if rid not in code_refs and r.get("type") == "functional":
+            findings.append(finding(LEVEL_ERROR, "E-TRACE-NOIMPL", rid, "実装側（--src）にこの要求IDの参照がありません（実装漏れの疑い）",
+                                    "実装にIDを残す。実装のない要求は draft にする。CIのワークフローや文書で満たす要求は、"
+                                    "実装側の検査から外れるので type を quality か constraint にする"))
+        if rid not in test_refs and any(
+                isinstance(v, dict) and (v.get("kind") == "test" or (v.get("kind") == "acceptance" and not needs_human(v)))
+                for v in r.get("verification") or []):
+            findings.append(finding(LEVEL_ERROR, "E-TRACE-NOTEST", rid, "テスト側（--tests）にこの要求IDの参照がありません"))
+        for v in r.get("verification") or []:
+            if not isinstance(v, dict) or not (v.get("kind") == "test" or (v.get("kind") == "acceptance" and not needs_human(v))):
+                continue
+            path = _ref_file(v.get("ref"))
+            if path is None or not _under(path, tests):
+                findings.append(finding(LEVEL_ERROR, "E-TRACE-REFMISSING", rid,
+                                        f"verification のテスト {v.get('ref')} が、--tests の中のファイルとして見つかりません",
+                                        "ref を `テストファイルのパス::テスト名` にする。テストが --tests の外にあるなら policy.trace_tests に足す"
+                                        "（実装と同じファイルにテストがある言語は、そのファイルを trace_tests に足し、policy.trace_inline_tests: true にする）"))
+                continue
+            if rid not in scan_req_refs([path]):
+                findings.append(finding(LEVEL_ERROR, "E-TRACE-REFNOID", rid,
+                                        f"verification に登録したテスト {path} に、この要求IDがありません",
+                                        "そのテストの直前のコメントかテスト名に要求IDを書く（別のテストで確かめているなら verification を直す）"))
+    for rid in sorted(set(code_refs) | set(test_refs)):
+        r = reg.requirements.get(rid)
+        where = ", ".join(sorted(code_refs.get(rid, set()) | test_refs.get(rid, set()))[:3])
+        if r is None:
+            findings.append(finding(LEVEL_ERROR, "E-TRACE-UNKNOWN", rid, f"レジストリにない要求IDを参照しています（要求外実装の疑い）: {where}"))
+        elif r.get("status") in RETIRED_STATUS:
+            findings.append(finding(LEVEL_ERROR, "E-TRACE-RETIRED", rid, f"廃止済みの要求を参照しています: {where}"))
+    print_findings(findings, reg)
+    return 1 if findings else 0
 
 
 # --------------------------------------------------------------------------
@@ -1041,6 +1445,7 @@ def main(argv=None) -> int:
     """コマンドライン引数を解釈してサブコマンドを実行する."""
     parser = argparse.ArgumentParser(description="要求レジストリの検証・生成・影響分析")
     parser.add_argument("--dir", default="docs/requirements", help="レジストリのルート（既定: docs/requirements）")
+    parser.add_argument("--version", action="version", version=f"reqctl {REQCTL_VERSION}")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_val = sub.add_parser("validate", help="構造・参照・矛盾を検査する")
@@ -1049,7 +1454,7 @@ def main(argv=None) -> int:
     p_val.add_argument("--check-tests", action="store_true", help="verification が指すテストファイルの存在も確認する")
     p_val.add_argument("--repo-root", default=".", help="テストファイル存在確認の基準ディレクトリ")
 
-    p_gen = sub.add_parser("generate", help="index/traceability/graph を生成する")
+    p_gen = sub.add_parser("generate", help="index/traceability/graph/human_review を生成する")
     p_gen.add_argument("--out", default=None, help="出力先（既定: <dir>/generated）")
 
     p_imp = sub.add_parser("impact", help="影響範囲を出力する")
@@ -1060,9 +1465,44 @@ def main(argv=None) -> int:
 
     sub.add_parser("stats", help="件数サマリを出力する")
 
+    p_tr = sub.add_parser("trace", help="コード・テスト内の要求ID参照を突合する")
+    p_tr.add_argument("--src", nargs="+", default=None,
+                      help="実装ディレクトリ（既定: policy.trace_src、なければ src）")
+    p_tr.add_argument("--tests", nargs="+", default=None,
+                      help="テストディレクトリ（既定: policy.trace_tests、なければ tests）")
+
+    p_hr = sub.add_parser("human-review", help="人の判断が要る箇所を一覧化する")
+    p_hr.add_argument("--check", action="store_true", help="未確認・確認者なし・期限切れ・日付不正・要再確認・確認者不正があれば exit 1（人の承認ゲート用）")
+    p_hr.add_argument("--allow-unconfirmed", action="store_true",
+                      help="--check で「未確認」だけは失敗にしない（夜間・main への push の検査用。リリースの判定では使わない）")
+
+    p_dg = sub.add_parser("digest", help="人が確認する検証手段ごとの確認対象の指紋を出力する")
+    p_dg.add_argument("id", help="REQ-XXXX")
+
+    sub.add_parser("version", help="このスクリプトの版を出力する")
+
     args = parser.parse_args(argv)
+    if args.command == "version":
+        print(REQCTL_VERSION)
+        return 0
     root = Path(args.dir)
     reg = load_registry(root)
+
+    if args.command in {"trace", "human-review"} and not (reg.load_errors or reg.type_errors) and not reg.requirements:
+        reg.load_errors.append((str(root), "要求が1件も読み込めませんでした（--dir を確認してください）"))
+    if args.command in {"trace", "human-review"} and (reg.load_errors or reg.type_errors):
+        # 読めないレジストリを「問題なし」として通さない（人の確認ゲートが素通りするため）
+        for src, msg in reg.load_errors:
+            sys.stderr.write(f"レジストリを読み込めません: {src}: {msg}\n")
+        for f in reg.type_errors:
+            sys.stderr.write(f"レジストリの型が不正です: {f['target']}: {f['message']}\n")
+        return 1
+    if args.command in {"trace", "human-review"}:
+        # 正本以外に残った要求を判定に使わない（CUEの正本から消した要求が下流で生き残るのを防ぐ）
+        canonical = check_canonical(reg)
+        if canonical:
+            print_findings(canonical, reg)
+            return 1
 
     if args.command == "validate":
         findings = run_validate(reg, args.check_tests, Path(args.repo_root))
@@ -1094,6 +1534,28 @@ def main(argv=None) -> int:
 
     if args.command == "stats":
         return run_stats(reg)
+
+    if args.command == "trace":
+        src = expand_paths(args.src or reg.policy.get("trace_src") or ["src"])
+        tests = expand_paths(args.tests or reg.policy.get("trace_tests") or ["tests"])
+        exclude = expand_paths(TRACE_DEFAULT_EXCLUDE + list(reg.policy.get("trace_exclude") or []))
+        return run_trace(reg, src, tests, exclude, bool(reg.policy.get("trace_inline_tests", False)))
+
+    if args.command == "digest":
+        r = reg.requirements.get(args.id)
+        if r is None:
+            sys.stderr.write(f"要求IDが見つかりません: {args.id}\n")
+            return 1
+        rows = [(i, v) for i, v in enumerate(r.get("verification") or []) if isinstance(v, dict) and needs_human(v)]
+        if not rows:
+            sys.stderr.write(f"{args.id} に人が確認する検証手段（manual、または method のある acceptance）がありません\n")
+            return 1
+        for i, v in rows:
+            print(f"{args.id} verification[{i}] {v.get('kind')}({v.get('ref')}): {verification_digest(r, v)}")
+        return 0
+
+    if args.command == "human-review":
+        return run_human_review(reg, args.check, args.allow_unconfirmed)
 
     return 0
 

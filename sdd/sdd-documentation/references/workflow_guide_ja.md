@@ -43,10 +43,11 @@
 sdd-documentation（オーケストレーター）
     │
     ├── requirement-management（要求管理）
+    │       ├── spec/（CUEを使う場合の要求の正。使わない場合は作らない）
     │       └── docs/requirements/
     │               ├── glossary.yaml
     │               ├── <ドメイン>.yaml
-    │               └── generated/（index.md / traceability.md / graph.md）
+    │               └── generated/（index.md / traceability.md / graph.md / human_review.md）
     │
     ├── 設計（PR本文とGitHubコメントに記載・永続化しない）
     │       └── レジストリにはPRのURLを design_refs として残すのみ

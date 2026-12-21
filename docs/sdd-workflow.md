@@ -70,7 +70,7 @@ docs/sdd/
 
 **チェックポイント:**
 
-- `python3 scripts/reqctl.py validate --strict` がエラー・警告ゼロで終了する
+- `python3 scripts/reqctl.py validate --strict` がエラー・警告ゼロで終了する（人が確認する検証を持つプロジェクトは `--strict` なしでエラーゼロ）
 - すべての要求に理由（`rationale.why`）がある
 - 有効な要求に検証手段（`verification`）がある
 - 数値要件が `measures` に構造化され、矛盾が機械検出できる状態にある
@@ -130,6 +130,10 @@ TodoWriteにタスク一覧を同期し、進捗を可視化します。
 ### Phase 6: 実装
 
 `task-executing`スキルでタスクに沿って実装します。
+
+### Phase 6.5: 充足検証
+
+CIの5段階品質ゲート（仕様検証が先、通ったら再生成の差分ゼロ・要求IDトレース・受入・契約テスト・形式検証を並列。形式検証は `spec/model/` の変更時＋毎晩の全体検証）を通し、`reqctl.py human-review` の一覧（未確認の実機・手動検証、期限切れ、要求欠落の疑い）を人が承認します。詳細は `sdd/requirement-management/references/quality_gates_ja.md`。
 
 ### Phase 7: 実装逆順レビュー
 
