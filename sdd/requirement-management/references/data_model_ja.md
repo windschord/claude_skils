@@ -78,7 +78,7 @@
 | `method` | `device`（実機）／`manual`（手動） |
 | `last_verified` | 最終確認日 `YYYY-MM-DD`。翌日までは許す（CIはUTCで、承認者のタイムゾーンとずれるため）。それより先の日付は `E-SCHEMA` |
 | `verified_by` | 確認者 |
-| `verified_digest` | 確認した対象の指紋（`reqctl.py digest <ID>` の値、16進12桁）。要求文・`measures`・`asserts`・`forbids` と、この検証手段の `kind`・`ref`・`method`・`observable` から作る。確認後にどれかが変わると一致しなくなり「要再確認」になる |
+| `verified_digest` | 確認した対象の指紋（`reqctl.py digest <ID>` の値、16進12桁）。要求文・`measures`・`asserts`・`forbids` と、この検証手段の `kind`・`ref`・`method`・`observable` から作る。確認後にどれかが変わると一致しなくなり「要再確認」になる。YAMLに手で書くときは引用符で囲む（数字だけの値が数として読まれると `E-SCHEMA`） |
 
 `method` が不正なら `E-SCHEMA`、`manual` で未記入なら `E-METHOD`。`policy.manual_stale_days`（既定180）を超えた確認は期限切れとして警告する。
 

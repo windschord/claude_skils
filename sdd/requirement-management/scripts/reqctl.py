@@ -365,9 +365,10 @@ def verification_digest(r: dict, v: dict) -> str:
 def digest_state(r: dict, v: dict) -> str:
     """確認記録と確認対象の対応を返す: ok / missing（verified_digest なし）/ changed（対象が変わった）."""
     recorded = v.get("verified_digest")
-    if not recorded:
+    if recorded is None or recorded == "":
         return "missing"
-    return "ok" if str(recorded) == verification_digest(r, v) else "changed"
+    # 文字列以外（引用符なしの数字が数として読まれたもの）は一致させない。validate は E-SCHEMA を出す
+    return "ok" if isinstance(recorded, str) and recorded == verification_digest(r, v) else "changed"
 
 
 # --------------------------------------------------------------------------
@@ -905,6 +906,11 @@ def check_verification_meta(reg: Registry) -> list[dict]:
                 continue
             if not who:
                 out.append(finding(LEVEL_WARN, "W-VERIFIER", rid, f"{kind}({ref}) に verified_by（確認者）がありません"))
+            if "verified_digest" in v and v["verified_digest"] is not None and not isinstance(v["verified_digest"], str):
+                out.append(finding(LEVEL_ERROR, "E-SCHEMA", rid,
+                                   f"verified_digest は文字列である必要があります（実際: {type(v['verified_digest']).__name__}）",
+                                   "YAMLでは引用符で囲む（例: verified_digest: \"012345670123\"）。数字だけの値は数として読まれる"))
+                continue
             state = digest_state(r, v)
             if state == "missing":
                 out.append(finding(LEVEL_WARN, "W-DIGEST-MISSING", rid,

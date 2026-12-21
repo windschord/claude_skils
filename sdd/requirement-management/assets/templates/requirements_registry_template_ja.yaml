@@ -41,7 +41,7 @@ requirements:
       # 実起動の受入（CIで自動実行）。method を書くと人の確認が要る検証になる
       # - {kind: acceptance, ref: tests/acceptance/login.feature, observable: ダッシュボードが表示される}
       # 実機・手動（確認後に人のOKを受けて記入する）
-      # - {kind: manual, ref: 実機ログイン, method: device, last_verified: YYYY-MM-DD, verified_by: 確認者の名前, verified_digest: reqctl.py digest の値}
+      # - {kind: manual, ref: 実機ログイン, method: device, last_verified: YYYY-MM-DD, verified_by: 確認者の名前, verified_digest: "reqctl.py digest の値（数字だけの値が数として読まれないよう引用符で囲む）"}
     # depends_on: [REQ-0000]
     # terms: [用語集の正規語]
     # tags: [ドメイン名]

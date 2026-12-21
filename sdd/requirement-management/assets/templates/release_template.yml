@@ -8,7 +8,7 @@ on:
   push:
     branches: [main]
   pull_request:
-  workflow_dispatch: # 期限切れなどでリリースが止まったとき、確認をやり直してから手で再実行する
+  workflow_dispatch: # 期限切れなどでリリースが止まったとき、手で再実行する（確認記録を main に入れた push でも再判定される）
 
 jobs:
   release-please:
@@ -18,15 +18,18 @@ jobs:
       contents: write
       pull-requests: write
     steps:
-      # リリース用PRのマージ（.release-please-manifest.json の変更）でタグ・リリースを作る直前に、人の確認を判定し直す。
-      # リリース用PRのチェックは作成時・更新時の日付で判定するため、待機中に確認記録が期限切れになっても
-      # PR側では再実行されない。ここで落ちたら、タグ・リリースは作られない
+      # マージ済みで未リリースのリリース用PR（ラベル autorelease: pending）があれば、タグ・リリースを作る直前に
+      # 人の確認を判定し直す。リリース用PRのチェックは作成時・更新時の日付で判定するため、待機中に確認記録が
+      # 期限切れになってもPR側では再実行されない。ここで落ちたら、タグ・リリースは作られない。
+      # ラベルが残っているあいだは、以後の main への push でも毎回判定する（確認記録を直して main に入れると、
+      # その push で判定し直され、通ればタグ・リリースが作られる）
       - uses: actions/checkout@v4
-        with: { fetch-depth: 2 }
       - id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || \
-             git diff --name-only HEAD^ HEAD -- .release-please-manifest.json | grep -q .; then
+          pending=$(gh pr list --repo "$GITHUB_REPOSITORY" --state merged --label "autorelease: pending" --json number --jq length)
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "$pending" -gt 0 ]; then
             echo "gate=true" >> "$GITHUB_OUTPUT"
           fi
       - if: steps.release.outputs.gate == 'true'
