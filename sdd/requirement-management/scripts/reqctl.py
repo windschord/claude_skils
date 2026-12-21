@@ -291,8 +291,14 @@ def normalize_policy(reg: "Registry") -> None:
                 f"{key} は整数である必要があります（実際: {type(value).__name__}）"))
             policy.pop(key)
 
+    if "trace_inline_tests" in policy and not isinstance(policy["trace_inline_tests"], bool):
+        reg.type_errors.append(finding(
+            LEVEL_ERROR, "E-SCHEMA", "policy",
+            f"trace_inline_tests は true / false である必要があります（実際: {type(policy['trace_inline_tests']).__name__}）"))
+        policy.pop("trace_inline_tests")
+
     for field in ("multi_value_keys", "ambiguous_words", "human_verifiers",
-                  "canonical_files", "trace_src", "trace_tests"):
+                  "canonical_files", "trace_src", "trace_tests", "trace_exclude"):
         value = policy.get(field)
         if value is None:
             continue
@@ -383,7 +389,7 @@ def check_schema(reg: Registry) -> list[dict]:
     out = []
     for rid, r in reg.requirements.items():
         if not REQ_ID_RE.match(rid):
-            out.append(finding(LEVEL_ERROR, "E-IDFMT", rid, "要求IDの書式が不正です（REQ-0001 形式）"))
+            out.append(finding(LEVEL_ERROR, "E-IDFMT", rid, "要求IDの書式が不正です（REQ- と3桁以上の数字の形式）"))
 
         for field in ("title", "statement", "type", "status", "priority"):
             if not r.get(field):
@@ -1195,8 +1201,21 @@ def run_human_review(reg: Registry, check: bool) -> int:
 # trace（要求ID参照の突合）
 # --------------------------------------------------------------------------
 
-TRACE_ID_RE = re.compile(r"(?<![A-Za-z0-9])REQ[-_](\d{3,})(?!\d)")  # REQ-0001 と識別子用の REQ_0001
+TRACE_ID_RE = re.compile(r"(?<![A-Za-z0-9])REQ[-_](\d{3,})(?!\d)")  # 「REQ-」＋数字と、識別子用の「REQ_」＋数字
+# 実装側から既定で除く（要求IDを書くが実装ではないもの）。policy.trace_exclude（glob）で足せる
+TRACE_DEFAULT_EXCLUDE = ["CHANGELOG.md", ".github", "docs", "scripts/reqctl.py"]
 TRACE_SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", "dist", "build", "generated"}
+
+
+def expand_paths(entries: list[str]) -> list[Path]:
+    """パスの並びを展開する（`*` などを含むものは glob。`**` も使える）."""
+    out: list[Path] = []
+    for e in entries:
+        if any(c in e for c in "*?["):
+            out += sorted(Path(".").glob(e))
+        else:
+            out.append(Path(e))
+    return out
 
 
 def scan_req_refs(paths: list[Path]) -> dict[str, set[str]]:
@@ -1235,7 +1254,8 @@ def _under(path: Path, bases: list[Path]) -> bool:
     return False
 
 
-def run_trace(reg: Registry, src: list[Path], tests: list[Path]) -> int:
+def run_trace(reg: Registry, src: list[Path], tests: list[Path],
+              exclude: list[Path] | None = None, inline_tests: bool = False) -> int:
     """要求とコード・テストの対応を突合し、漏れと要求外の参照を報告する.
 
     検査の単位は要求ID。--src のどこかに一度でもIDがあれば、その要求は実装ありとみなす（実装箇所ごとの
@@ -1246,9 +1266,14 @@ def run_trace(reg: Registry, src: list[Path], tests: list[Path]) -> int:
     if missing:
         sys.stderr.write(f"--src / --tests のパスが存在しません: {', '.join(missing)}\n")
         return 3
-    # 実装側から、テスト（--tests）とレジストリ自体（--dir・spec/）を除く。
-    # --src が --tests を含む構成（components/ と components/*/test/ など）で、テストのIDが実装として数えられるのを防ぐ
-    excluded = list(tests) + [reg.root, Path("spec")]
+    # 実装側から、テスト（--tests）とレジストリ自体（--dir・spec/）と、要求IDを書くが実装ではないもの
+    # （CHANGELOG.md・.github/・docs/・reqctl.py・policy.trace_exclude）を除く。
+    # --src が --tests を含む構成（components/ と components/*/test/ など）で、テストのIDが実装として数えられるのを防ぐ。
+    # テストが実装と同じファイルにある言語（Rust のインラインテストなど）は policy.trace_inline_tests: true にし、
+    # テストのファイルも実装側に数える（その場合、テストだけにIDがあっても実装ありとみなされる）
+    excluded = [reg.root, Path("spec")] + list(exclude or [])
+    if not inline_tests:
+        excluded += list(tests)
     code_refs = {
         rid: kept for rid, files in scan_req_refs(src).items()
         if (kept := {f for f in files if not _under(Path(f), excluded)})
@@ -1271,7 +1296,8 @@ def run_trace(reg: Registry, src: list[Path], tests: list[Path]) -> int:
             if path is None or not _under(path, tests):
                 findings.append(finding(LEVEL_ERROR, "E-TRACE-REFMISSING", rid,
                                         f"verification のテスト {v.get('ref')} が、--tests の中のファイルとして見つかりません",
-                                        "ref を `テストファイルのパス::テスト名` にする。テストが --tests の外にあるなら policy.trace_tests に足す"))
+                                        "ref を `テストファイルのパス::テスト名` にする。テストが --tests の外にあるなら policy.trace_tests に足す"
+                                        "（実装と同じファイルにテストがある言語は、そのファイルを trace_tests に足し、policy.trace_inline_tests: true にする）"))
                 continue
             if rid not in scan_req_refs([path]):
                 findings.append(finding(LEVEL_ERROR, "E-TRACE-REFNOID", rid,
@@ -1467,9 +1493,13 @@ def main(argv=None) -> int:
         return run_stats(reg)
 
     if args.command == "trace":
-        src = args.src or reg.policy.get("trace_src") or ["src"]
-        tests = args.tests or reg.policy.get("trace_tests") or ["tests"]
-        return run_trace(reg, [Path(p) for p in src], [Path(p) for p in tests])
+        src = expand_paths(args.src or reg.policy.get("trace_src") or ["src"])
+        tests = expand_paths(args.tests or reg.policy.get("trace_tests") or ["tests"])
+        exclude = expand_paths(TRACE_DEFAULT_EXCLUDE + list(reg.policy.get("trace_exclude") or []))
+        if not src or not tests:
+            sys.stderr.write("--src / --tests（または policy.trace_src / trace_tests）に当てはまるパスがありません\n")
+            return 3
+        return run_trace(reg, src, tests, exclude, bool(reg.policy.get("trace_inline_tests", False)))
 
     if args.command == "digest":
         r = reg.requirements.get(args.id)
