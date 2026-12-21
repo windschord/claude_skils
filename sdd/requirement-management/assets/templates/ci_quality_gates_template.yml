@@ -1,8 +1,8 @@
 # 要求充足の品質ゲート（段1だけ先に実行し、通ったら段2〜5を並列で実行する）
 # 配置: .github/workflows/quality-gates.yml
 # 使い方: 段4・段5の run を、プロジェクトのコマンドに差し替える。
-#         ブランチ保護で stage1〜stage5 のすべてを必須チェックにする。
-#         spec/model/ を使わない（形式検証をしない）プロジェクトは、stage5 を消す。
+#         ブランチ保護で stage1〜stage4 と、残した場合だけ stage5-formal を必須チェックにする（human-review-nightly は除く）。
+#         spec/model/ を使わない（形式検証をしない）プロジェクトは、stage5 を消す（消したジョブを必須チェックに登録すると、全PRがマージできなくなる）。
 name: quality-gates
 
 on:
@@ -114,7 +114,8 @@ jobs:
           echo "TODO Alloy / TLA+ の検証コマンドに差し替える"
           exit 1
 
-  # 夜間と main への push で、人の確認記録（期限切れ・要再確認・未確認など）を検査する。必須チェックにはしない。
+  # 夜間と main への push で、人の確認記録が後から悪くなったもの（期限切れ・要再確認・確認者不正など）を検査する。
+  # 確認待ち（未確認）は普段の状態なので、ここでは落とさない（リリース用PRとタグ直前の判定で止める）。必須チェックにはしない。
   # release-please を置かないリポジトリでは、CIがこれを判定するのはここだけ。落ちたら承認フロー（quality_gates_ja.md）で確認し直す。
   # GitHub は公開リポジトリに60日動きがないと夜間実行を止めるため、main への push でも実行する（作業を再開すれば判定される）
   human-review-nightly:
@@ -127,4 +128,4 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.11" }
       - run: pip install pyyaml
-      - run: python3 scripts/reqctl.py human-review --check
+      - run: python3 scripts/reqctl.py human-review --check --allow-unconfirmed

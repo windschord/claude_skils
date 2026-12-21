@@ -101,8 +101,8 @@ OKとして扱うのは、承認者本人がClaudeに直接書いた発言だけ
 1. `assets/templates/ci_quality_gates_template.yml` を `.github/workflows/quality-gates.yml` に置き、段4・段5のコマンドをプロジェクトのものに差し替える。
 2. `assets/templates/pull_request_template_ja.md` を `.github/PULL_REQUEST_TEMPLATE.md` に置く。
 3. `assets/templates/issue_*_ja.yml` を `.github/ISSUE_TEMPLATE/` に置く。
-4. （任意）release-please でリリースを管理するなら、`assets/templates/release_template.yml` を `.github/workflows/release-please.yml` に置き、`release_please_*.json` を置く（手順は `branch_release_ja.md`）。置かないときは、`human-review-gate` を必須チェックにしない。その場合、確認記録の期限切れ・要再確認をCIで判定するのは、品質ゲートの `human-review-nightly`（夜間と `main` への push で実行。必須チェックにはしない）だけになる。
-5. CI基盤はGitHub Actionsのみを対象とする。ブランチ保護で `stage1`〜`stage5` の各ジョブを必須チェックにする（`human-review-nightly` は除く。手順は `branch_release_ja.md`）。必須チェックにしないと、ゲートが落ちてもマージできてしまう。
+4. （任意）release-please でリリースを管理するなら、`assets/templates/release_template.yml` を `.github/workflows/release-please.yml` に置き、`release_please_*.json` を置く（手順は `branch_release_ja.md`）。置かないときは、`human-review-gate` を必須チェックにしない。その場合、確認記録の期限切れ・要再確認をCIで判定するのは、品質ゲートの `human-review-nightly`（夜間と `main` への push で実行。確認待ちの「未確認」では落とさず、期限切れ・要再確認など確認済みの記録が後から悪くなったものだけで落とす。必須チェックにはしない）だけになる。未確認のまま使い続けないよう、確認待ちはPRの確認項目で追う。
+5. CI基盤はGitHub Actionsのみを対象とする。ブランチ保護で `stage1`〜`stage4` と、残した場合だけ `stage5-formal` を必須チェックにする（消したジョブを登録すると、報告されないチェックを待ち続けて全PRがマージできなくなる。`human-review-nightly` は必須にしない。手順は `branch_release_ja.md`）。必須チェックにしないと、ゲートが落ちてもマージできてしまう。
 6. `scripts/reqctl.py` はスキルからコピーして使うため、スキルを更新したら `python3 scripts/reqctl.py version` とスキル側の版（SKILL.md の `metadata.version`）を比べ、違えば差し替える。`version` サブコマンドが無い旧版（1.0.0）から差し替えるときは、同じPRで次も行う（行わないと差し替えた直後から全PRが落ちる）。
    - 有効な要求の `kind: manual` に `method`（`device` / `manual`）を書く（1.1.0 から未記入は `E-METHOD`）。
    - 置いてある req-lint（`ci_req_lint_template.yml`）の `validate` から `--strict` を外すか、品質ゲート（手順1）に置き換える（`method` を書いた手動確認は、確認するまで `W-UNCONFIRMED` の警告が出るため）。

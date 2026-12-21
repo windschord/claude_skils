@@ -61,7 +61,7 @@ python3 scripts/reqctl.py impact REQ-0002              # 変更前の影響範�
 python3 scripts/reqctl.py next-id req                  # 次の採番
 python3 scripts/reqctl.py stats                        # 件数サマリ
 python3 scripts/reqctl.py trace                        # コード・テストの要求ID参照を突合（対象は policy.trace_src / trace_tests。--src / --tests で上書き）
-python3 scripts/reqctl.py human-review [--check]       # 人の判断が要る箇所の一覧（--checkで未確認・確認者なし・期限切れ・日付不正・要再確認・確認者不正をexit 1）
+python3 scripts/reqctl.py human-review [--check] [--allow-unconfirmed]  # 人の判断が要る箇所の一覧（--checkで未確認・確認者なし・期限切れ・日付不正・要再確認・確認者不正をexit 1。--allow-unconfirmed は未確認だけ通す（夜間検査用））
 python3 scripts/reqctl.py digest REQ-0001              # 実機・手動確認の承認時に verified_digest へ書く、確認対象の指紋
 python3 scripts/reqctl.py version                      # このスクリプトの版（スキルの metadata.version と比べて差し替えを判断）
 ```

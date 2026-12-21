@@ -1206,11 +1206,17 @@ def gen_human_review(reg: Registry, today: datetime.date | None = None) -> str:
     return "\n".join(lines) + "\n"
 
 
-def run_human_review(reg: Registry, check: bool) -> int:
-    """期限切れを含めた一覧を表示する。--check で未確認・確認者なし・期限切れ・日付不正・要再確認・確認者不正があれば exit 1."""
+def run_human_review(reg: Registry, check: bool, allow_unconfirmed: bool = False) -> int:
+    """期限切れを含めた一覧を表示する。--check で未確認・確認者なし・期限切れ・日付不正・要再確認・確認者不正があれば exit 1.
+
+    allow_unconfirmed（--allow-unconfirmed）は「未確認」だけを失敗にしない。確認待ちは普段の状態なので、
+    夜間・main への push の検査では、確認済みの記録が後から悪くなったもの（期限切れ・要再確認など）だけで落とす。
+    """
     items = collect_human_items(reg, datetime.date.today())
     print(gen_human_review(reg, datetime.date.today()), end="")
     blocking = {"未確認", "確認者なし", "期限切れ", "日付不正", "要再確認", "確認者不正"}
+    if allow_unconfirmed:
+        blocking.discard("未確認")
     return 1 if check and any(c in blocking for c, _, _ in items) else 0
 
 
@@ -1467,6 +1473,8 @@ def main(argv=None) -> int:
 
     p_hr = sub.add_parser("human-review", help="人の判断が要る箇所を一覧化する")
     p_hr.add_argument("--check", action="store_true", help="未確認・確認者なし・期限切れ・日付不正・要再確認・確認者不正があれば exit 1（人の承認ゲート用）")
+    p_hr.add_argument("--allow-unconfirmed", action="store_true",
+                      help="--check で「未確認」だけは失敗にしない（夜間・main への push の検査用。リリースの判定では使わない）")
 
     p_dg = sub.add_parser("digest", help="人が確認する検証手段ごとの確認対象の指紋を出力する")
     p_dg.add_argument("id", help="REQ-XXXX")
@@ -1547,7 +1555,7 @@ def main(argv=None) -> int:
         return 0
 
     if args.command == "human-review":
-        return run_human_review(reg, args.check)
+        return run_human_review(reg, args.check, args.allow_unconfirmed)
 
     return 0
 
