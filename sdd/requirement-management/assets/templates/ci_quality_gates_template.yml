@@ -36,10 +36,10 @@ jobs:
       - run: pip install pyyaml
       - uses: cue-lang/setup-cue@v1.0.1
         with: { version: "v0.18.1" } # 固定する（出力形式の変更で段2が落ちるのを防ぐ）
-      # spec/ からの再生成（CUEなしなら setup-cue と cue export の2ステップを消す。次の正本チェックは spec/ がないと自動で省略される）。
+      # spec/ からの再生成（CUEなしなら setup-cue と cue export の2ステップを消す。次の正本チェックは spec/ 直下に .cue がないと自動で省略される）。
       # Gherkin/OpenAPI等の生成コマンドもここに足す
       - name: 要求の正本が spec/ だけであること（旧YAMLの残りを検出。サブフォルダと .yml も対象）
-        if: hashFiles('spec/**/*.cue') != ''
+        if: hashFiles('spec/*.cue') != '' # 要求のCUEは spec/ 直下。spec/nfr/（ipa-nfr-workflow）だけのリポジトリでは動かさない
         run: |
           extra=$(find docs/requirements -path docs/requirements/generated -prune -o \( -name '*.yaml' -o -name '*.yml' \) -print 2>/dev/null \
             | grep -v -e '^docs/requirements/requirements.yaml$' -e '^docs/requirements/glossary.yaml$' || true)

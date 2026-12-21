@@ -32,4 +32,4 @@
 
 - 要求の編集は `spec/` のみ。`docs/requirements/*.yaml`（`glossary.yaml` を除く）と `generated/`、`tests/acceptance/features/`、`tests/contract/` の生成物は手で直さない。生成し直して差分ゼロであることをCIが確認する。
 - `spec/nfr/` は ipa-nfr-workflow が管理する別パッケージ（`package nfr`）。段1の `cue vet -c ./spec/...` で型・列挙が検査されるが、`cue export ./spec` の対象には入らない。更新は `nfr_workflow.py` 経由で行い、項目マスタとの照合は `nfr_workflow.py validate` で確かめる。
-- CUEを使わないプロジェクトは `spec/` を作らず、`docs/requirements/<ドメイン>.yaml` を正として手編集する（段1が `reqctl.py validate --check-tests` になる）。
+- CUEを使わないプロジェクトは要求のための `spec/` を作らず（`spec/nfr/` だけは置いてよい。段2の正本チェックは `spec/` 直下の `.cue` があるときだけ動く）、`docs/requirements/<ドメイン>.yaml` を正として手編集する（段1が `reqctl.py validate --check-tests` になる）。

@@ -68,6 +68,9 @@ DEFAULT_TEMPLATE = (
 SCHEMA_PATH = Path(__file__).resolve().parent / "nfr_schema.sql"
 CUE_SCHEMA_PATH = Path(__file__).resolve().parent / "nfr_schema.cue"
 TOP_LEVEL_KEYS = {"format_version", "project", "selections", "feedback"}
+MASTER_REQUIRED_COLUMNS = ("item_id", "category", "category_name", "item_name", "priority")
+# Excel・Wordに書けない制御文字（タブ・改行・復帰を除く U+0000〜U+001F）
+CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 
 SHEET_GRADE = "非機能要求グレード"
 SHEET_EXTRA = "グレード外要求"
@@ -165,7 +168,7 @@ def _to_cue_text(doc: dict) -> str:
 
 def _master_ids(master: Path) -> list:
     """項目マスタCSVの項目ID一覧を返す。"""
-    with master.open(encoding="utf-8") as f:
+    with master.open(encoding="utf-8-sig", newline="") as f:
         return [r.get("item_id") for r in csv.DictReader(f)]
 
 
@@ -233,18 +236,29 @@ def _build_conn(master_path=None) -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     conn.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
-    with master.open(encoding="utf-8") as f:
-        for r in csv.DictReader(f):
-            conn.execute(
-                "INSERT INTO nfr_items (item_id, category, category_name, item_name,"
-                " question, metric_hint, priority, priority_reason, duplicate_of)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (
-                    r["item_id"], r["category"], r["category_name"], r["item_name"],
-                    r.get("question", ""), r.get("metric_hint", ""), r["priority"],
-                    r.get("priority_reason", ""), r.get("duplicate_of") or None,
-                ),
-            )
+    # Excelで保存したCSVはBOM付きになりやすいため utf-8-sig で読む
+    with master.open(encoding="utf-8-sig", newline="") as f:
+        reader = csv.DictReader(f)
+        missing = [c for c in MASTER_REQUIRED_COLUMNS if c not in (reader.fieldnames or [])]
+        if missing:
+            die(f"項目マスタに必須の列がありません（{', '.join(missing)}）: {master}")
+        for line, r in enumerate(reader, start=2):
+            try:
+                conn.execute(
+                    "INSERT INTO nfr_items (item_id, category, category_name, item_name,"
+                    " question, metric_hint, priority, priority_reason, duplicate_of)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        r["item_id"], r["category"], r["category_name"], r["item_name"],
+                        r.get("question", ""), r.get("metric_hint", ""), r["priority"],
+                        r.get("priority_reason", ""), r.get("duplicate_of") or None,
+                    ),
+                )
+            except sqlite3.IntegrityError as e:
+                die(
+                    f"項目マスタの{line}行目（{r.get('item_id')}）が不正です: {e}"
+                    f"（priority は 高/中/低 のいずれか。{master}）"
+                )
     return conn
 
 
@@ -316,7 +330,11 @@ def load_data(data_path: str) -> sqlite3.Connection:
         )
 
     project = doc.get("project") or {}
-    conn = _build_conn(_resolve_master(project.get("master_file"), path))
+    master_path = _resolve_master(project.get("master_file"), path)
+    if master_path:
+        # init 後にCSVを編集した・master_file を手で書いた場合も同じ制限で確かめる
+        _check_custom_master(Path(master_path))
+    conn = _build_conn(master_path)
     _LOADED_DIGESTS[str(path.resolve())] = digest
     try:
         conn.execute(
@@ -496,6 +514,8 @@ def cmd_init(args) -> None:
     data = Path(args.data)
     if data.suffix != ".cue":
         die(f"データファイルは .cue で指定してください: {args.data}")
+    if data.name == CUE_SCHEMA_PATH.name or data.name.startswith("."):
+        die(f"データファイル名に {data.name} は使えません（例: nfr.cue）")
     if data.exists() and not args.force:
         die(f"データファイルが既に存在します: {args.data}（上書きする場合は --force を指定）")
     if not (args.project or "").strip():
@@ -509,7 +529,7 @@ def cmd_init(args) -> None:
         # 同じフォルダの .cue は cue vet で同じパッケージとして合成されるため、1フォルダ1データファイルに限る
         others = sorted(
             f.name for f in data.parent.glob("*.cue")
-            if f.name not in (data.name, CUE_SCHEMA_PATH.name)
+            if f.name not in (data.name, CUE_SCHEMA_PATH.name) and not f.name.startswith(".")
         )
         if others:
             die(
@@ -700,6 +720,14 @@ def cmd_register(args) -> None:
     conn.close()
 
 
+def _text_cell(ws, row: int, col: int, value):
+    """セルに値を書く。「=」で始まる文字列は数式にせず文字列として書く。"""
+    c = ws.cell(row=row, column=col, value=value)
+    if isinstance(value, str) and value.startswith("="):
+        c.data_type = "s"
+    return c
+
+
 def _validate_register_input(selections: list) -> None:
     """register 入力の各要素を保存前に検査し、違反を項目ID付きで報告する。"""
     errors = []
@@ -719,6 +747,10 @@ def _validate_register_input(selections: list) -> None:
             v = s.get(key)
             if v is not None and not isinstance(v, str):
                 errors.append(f"{label}: {key} は文字列か null で指定してください（指定値: {v!r}）")
+            elif isinstance(v, str) and CONTROL_CHARS.search(v):
+                errors.append(
+                    f"{label}: {key} に制御文字が含まれています（Excel・Wordに出力できないため削除してください）"
+                )
     if errors:
         die("入力JSONに不正な値があります（データファイルは変更していません）:\n  " + "\n  ".join(errors))
 
@@ -882,7 +914,7 @@ def cmd_export_excel(args) -> None:
             r["customer_judgement"] or "未確認", "",
         ]
         for col, v in enumerate(values, start=1):
-            c = ws.cell(row=row, column=col, value=v)
+            c = _text_cell(ws, row, col, v)
             c.border = border
             c.alignment = wrap
             if col in (11, 12):
@@ -931,7 +963,7 @@ def cmd_export_excel(args) -> None:
             f"対応方針: {f['response'] or '検討中'}（{label}）",
         ]
         for col, v in enumerate(values2, start=1):
-            c = ws2.cell(row=row, column=col, value=v)
+            c = _text_cell(ws2, row, col, v)
             c.border = border
             c.alignment = wrap
             c.fill = info_fill
@@ -1163,6 +1195,8 @@ def cmd_update_feedback(args) -> None:
         die(f"指摘 #{args.id} が見つかりません")
     sets, params = [], []
     if args.response is not None:
+        if CONTROL_CHARS.search(args.response):
+            die("--response に制御文字が含まれています（Excel・Wordに出力できないため削除してください）")
         sets.append("response = ?")
         params.append(args.response)
     if args.status:

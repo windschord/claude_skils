@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS project (
     updated_at   TEXT    NOT NULL                      -- 更新日時（JST）
 );
 
--- 項目マスタ（initで assets/master/ipa_nfr_items_ja.csv からロード。実行時は読み取り専用）
+-- 項目マスタ（全コマンドが毎回 assets/master/ipa_nfr_items_ja.csv またはカスタムマスタからロード。データファイルには保存されない）
 CREATE TABLE IF NOT EXISTS nfr_items (
     item_id         TEXT PRIMARY KEY NOT NULL,         -- IPA 4階層ID（例: A.2.1.1）
     category        TEXT NOT NULL,                     -- カテゴリ記号（A〜F）
