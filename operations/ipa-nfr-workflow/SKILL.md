@@ -1,6 +1,6 @@
 ---
 name: ipa-nfr-workflow
-description: ヒアリングからIPA非機能要求グレード2018へのマッピング、人間可読なYAMLデータでの管理（インメモリSQLiteによる制約検証つき）、顧客レビュー用Excel（優先度3段階提示）の出力、顧客指摘の取り込み、運用設計書（Word）の生成までを一貫して行う。非機能要件定義〜運用設計フェーズの運用設計書作成すべてに使用する（旧operations-design・ipa-nfr-operations-designスキルの後継）。Do NOT use for ソフトウェアの機能要求の定義（requirement-managementを使用すること）。Do NOT use for 業界トレンド調査そのものが目的の場合（WebSearchで直接調査すること）。
+description: ヒアリングからIPA非機能要求グレード2018へのマッピング、CUEデータ（nfr.cue）を正とした管理（cue vetとインメモリSQLiteによる2段の制約検証つき）、顧客レビュー用Excel（優先度3段階提示）の出力、顧客指摘の取り込み、運用設計書（Word）の生成までを一貫して行う。非機能要件定義〜運用設計フェーズの運用設計書作成すべてに使用する（旧operations-design・ipa-nfr-operations-designスキルの後継）。Do NOT use for ソフトウェアの機能要求の定義（requirement-managementを使用すること）。Do NOT use for 業界トレンド調査そのものが目的の場合（WebSearchで直接調査すること）。
 metadata:
   version: "1.0.0"
 ---
@@ -14,14 +14,14 @@ metadata:
 このスキルは以下の機能を提供します:
 
 - ユーザーヒアリング結果のIPA非機能要求グレード2018（6カテゴリ・88項目マスタ）へのマッピング
-- マッピング結果の登録・管理（正データは人間可読なYAML。登録・検証はスクリプト `scripts/nfr_workflow.py` 経由）
+- マッピング結果の登録・管理（正データはCUEファイル `nfr.cue`。登録・検証はスクリプト `scripts/nfr_workflow.py` 経由。requirement-management と同じ「CUEが正」の流儀）
 - 顧客レビュー用Excelの出力（**後続作業への影響度に基づく優先度 高・中・低 の3段階提示**、色分け、顧客記入欄付き）
 - 顧客が記入したExcelからの指摘取り込み（グレードでは表現できない「グレード外要求」も取り込み対象）
 - 要件値の整合性の機械チェック（`check`）と、テンプレート代入による運用設計書の機械生成（`generate-design` → Word変換）
 
 ### 役割分担の設計方針（重要）
 
-**AIはヒアリングと判断、ドキュメント生成と整合性チェックはスクリプトによる機械処理**という役割分担を厳守する。これによりトークンコストを削減し、データファイル（YAML）を単一の情報源としてドキュメント間の矛盾・記載漏れを排除する。
+**AIはヒアリングと判断、ドキュメント生成と整合性チェックはスクリプトによる機械処理**という役割分担を厳守する。これによりトークンコストを削減し、データファイル（CUE）を単一の情報源としてドキュメント間の矛盾・記載漏れを排除する。
 
 | 作業 | 担当 | 理由 |
 |------|------|------|
@@ -34,24 +34,31 @@ metadata:
 
 ### データ整合性の担保機構（重要・遵守必須）
 
-正データは人間可読なYAMLファイル（`nfr.yaml`）**ただ1つ**であり、SQLの制約検証は次の機構で**構造的に**担保される。この機構を迂回する操作をしてはならない:
+正データはCUEファイル（`nfr.cue`、`package nfr`）**ただ1つ**であり、制約の検証は次の機構で**構造的に**担保される。requirement-management の「CUEが正、構造は `cue vet`、参照は `reqctl.py`」と同じ分担である。この機構を迂回する操作をしてはならない:
 
-1. **SQLiteはディスクに保存されない**: `init`（新規作成）を除く全サブコマンドは起動時に必ず「YAMLロード → `:memory:` SQLiteを `nfr_schema.sql` から再構築 → 全行INSERT」を行う。**YAMLが変更されていれば（手編集を含む）、次のコマンド実行時に必ず最新内容でSQLiteが再構築され、CHECK/FK/PK/NOT NULLの全制約検証を受ける**。古いSQLiteが残って検証をすり抜ける経路は存在しない（`init` も保存時のラウンドトリップ検証で同じロード処理による検証を受ける）
-2. **書き込みは検証済み状態のみ**: 保存は「検証済みインメモリDBの直列化 → 再ロードによる全制約の再検証（ラウンドトリップ検証） → 原子的rename」で行われ、制約違反の内容がYAMLに書かれることはない。処理途中の失敗ではYAMLは変更されない
-3. **禁止事項**: `.db` 等のSQLiteファイルを作成・保存しない。AIがYAMLファイルをWrite/Editツールで直接編集しない（登録・更新は必ず `register` / `update-feedback` / `import-feedback` を使う）
+1. **全コマンドが2段で検証する**: `init`（新規作成）を除く全サブコマンドは起動時に必ず、(1) `cue export` でスキル同梱の `scripts/nfr_schema.cue` を適用して型・列挙・形式を検証し、(2) その結果を `:memory:` SQLite（`scripts/nfr_schema.sql`）へ全行INSERTして項目マスタとの照合・一意性を検証する。**データが変更されていれば（手編集を含む）、次のコマンド実行時に必ず両方の検証を受ける**（`init` も保存時のラウンドトリップ検証で同じロード処理による検証を受ける）
+2. **書き込みは検証済み状態のみ**: 保存は「検証済みインメモリDBの直列化（CUE）→ 再ロードによる2段の再検証（ラウンドトリップ検証）→ 原子的rename」で行われ、制約違反の内容がデータファイルに書かれることはない。処理途中の失敗ではデータファイルは変更されない
+3. **禁止事項**: `.db` 等のSQLiteファイルを作成・保存しない。AIがデータファイルをWrite/Editツールで直接編集しない（登録・更新は必ず `register` / `update-feedback` / `import-feedback` を使う）
 4. **人の手編集は許容**（Gitでのレビュー・修正を想定）。ただし手編集後は次のコマンド実行が検証を兼ねるため、明示的に確認する場合は `validate` を実行する:
 
 ```bash
-python3 <スキルディレクトリ>/scripts/nfr_workflow.py validate --data <path>/nfr.yaml
+python3 <スキルディレクトリ>/scripts/nfr_workflow.py validate --data <path>/nfr.cue
 ```
+
+5. **置き場所**: 既定は対象リポジトリの `spec/nfr/nfr.cue`。`init` が同じフォルダにスキーマの複製 `nfr_schema.cue` を置くため、requirement-management の品質ゲート段1（`cue vet -c ./spec/...`）でも検査される。スクリプトは常に同梱版で検証し、複製が古い・ない場合は `validate` が警告する（`sync-schema` で同梱版に合わせる）。リポジトリ外で使う場合は任意のフォルダでよい
 
 ## 前提条件
 
-スクリプトはPython 3と以下のライブラリを使用します。未インストールの場合は最初に導入してください:
+スクリプトはPython 3、`cue` コマンド、以下のライブラリを使用します。未インストールの場合は最初に導入してください:
 
 ```bash
-pip install pyyaml openpyxl python-docx
+pip install openpyxl python-docx
+# cue コマンド（いずれか）
+brew install cue-lang/tap/cue
+go install cuelang.org/go/cmd/cue@latest
 ```
+
+`cue` がPATHにない場合は環境変数 `CUE_BIN` でパスを指定する。
 
 以降のコマンド例の `<スキルディレクトリ>` は、本スキルのディレクトリ（このSKILL.mdが置かれている場所）の絶対パスに読み替えること（プラグインとしてインストールされた環境ではリポジトリ配置と異なるため）。
 
@@ -71,7 +78,7 @@ pip install pyyaml openpyxl python-docx
 
 | 出力 | 形式 | 説明 |
 |------|------|------|
-| 非機能要件データ | YAML（nfr.yaml） | 選択結果・顧客指摘を保持する人間可読な単一の正データ（Git diffでレビュー可能。項目名・優先度は参考表示として自動付記） |
+| 非機能要件データ | CUE（nfr.cue）＋スキーマ複製（nfr_schema.cue） | 選択結果・顧客指摘を保持する単一の正データ（Git diffでレビュー可能。項目名・優先度は参考表示として自動付記） |
 | 非機能要件確認シート | Excel（.xlsx） | 優先度3段階提示・顧客記入欄付きの顧客レビュー用シート |
 | 運用設計書 | Word（.docx） | 顧客提示用の運用設計書（要件一覧・指摘対応表の付録付き） |
 
@@ -122,7 +129,7 @@ flowchart TD
 2. **質問一覧の機械取得**: `hearing-sheet` で未登録項目の質問・記入例を取得する
 
 ```bash
-python3 <スキルディレクトリ>/scripts/nfr_workflow.py hearing-sheet --data <path>/nfr.yaml --priority 高
+python3 <スキルディレクトリ>/scripts/nfr_workflow.py hearing-sheet --data <path>/nfr.cue --priority 高
 ```
 
 3. **優先度「高」項目のヒアリング**(必須・32項目)
@@ -144,8 +151,10 @@ python3 <スキルディレクトリ>/scripts/nfr_workflow.py hearing-sheet --da
 
 ```bash
 python3 <スキルディレクトリ>/scripts/nfr_workflow.py init \
-  --data <出力先>/nfr.yaml --project "<システム名>" --model-system <1|2|3>
+  --data <出力先>/nfr.cue --project "<システム名>" --model-system <1|2|3>
 ```
+
+   出力先は、対象のGitリポジトリがあれば `spec/nfr/`（品質ゲートの検査対象になる）、なければ任意のフォルダとする。フォルダがなければ作成され、スキーマの複製 `nfr_schema.cue` も同じフォルダに置かれる。
 
 2. **マッピング結果のJSON作成**: フェーズ1の結果をWriteツールを使い以下の形式で作成する（形式の詳細は `references/db_schema_ja.md` 参照）:
 
@@ -159,8 +168,8 @@ python3 <スキルディレクトリ>/scripts/nfr_workflow.py init \
 3. **登録と確認**:
 
 ```bash
-python3 <スキルディレクトリ>/scripts/nfr_workflow.py register --data <path>/nfr.yaml --input selections.json
-python3 <スキルディレクトリ>/scripts/nfr_workflow.py check --data <path>/nfr.yaml
+python3 <スキルディレクトリ>/scripts/nfr_workflow.py register --data <path>/nfr.cue --input selections.json
+python3 <スキルディレクトリ>/scripts/nfr_workflow.py check --data <path>/nfr.cue
 ```
 
 `check` は重複項目の値一致・バックアップ間隔とRPOの大小・稼働率とRTO/RPOレベルの対応・24時間稼働と監視時間帯の整合などを機械検証する。**ERRORが出た場合は該当項目をユーザーに提示して値を確定し、registerで修正してから次フェーズへ進む**。registerの出力に「未登録の優先度『高』項目」が表示された場合は、その一覧をユーザーに報告し、追加ヒアリングするか未登録のままExcelに進むかを確認する。
@@ -169,7 +178,7 @@ python3 <スキルディレクトリ>/scripts/nfr_workflow.py check --data <path
 
 ```bash
 python3 <スキルディレクトリ>/scripts/nfr_workflow.py export-excel \
-  --data <path>/nfr.yaml --output <path>/<システム名>-非機能要件確認シート-<YYYYMMDD>.xlsx
+  --data <path>/nfr.cue --output <path>/<システム名>-非機能要件確認シート-<YYYYMMDD>.xlsx
 ```
 
 出力されるExcelの構成（顧客がレビューしやすいよう優先度順に整列・色分け済み）:
@@ -187,8 +196,8 @@ python3 <スキルディレクトリ>/scripts/nfr_workflow.py export-excel \
 1. **取り込み**（何度実行しても同一指摘は重複登録されない）:
 
 ```bash
-python3 <スキルディレクトリ>/scripts/nfr_workflow.py import-feedback --data <path>/nfr.yaml --input <顧客記入済み.xlsx>
-python3 <スキルディレクトリ>/scripts/nfr_workflow.py list-feedback --data <path>/nfr.yaml --status open
+python3 <スキルディレクトリ>/scripts/nfr_workflow.py import-feedback --data <path>/nfr.cue --input <顧客記入済み.xlsx>
+python3 <スキルディレクトリ>/scripts/nfr_workflow.py list-feedback --data <path>/nfr.cue --status open
 ```
 
 2. **対応方針の策定と承認（必須ゲート）**: 取り込んだ指摘を1件ずつユーザーに提示し、AskUserQuestionツールで対応方針を確認する。**ユーザー承認なしで対応方針を確定しない。**
@@ -206,9 +215,9 @@ C) 見送る（理由を記録して顧客に回答）
 ```bash
 # 対応方針・状態の記録
 python3 <スキルディレクトリ>/scripts/nfr_workflow.py update-feedback \
-  --data <path>/nfr.yaml --id 1 --response "<対応方針>" --status accepted
+  --data <path>/nfr.cue --id 1 --response "<対応方針>" --status accepted
 # 要件値の変更を伴う場合はselectionsも更新（registerで上書き）
-python3 <スキルディレクトリ>/scripts/nfr_workflow.py register --data <path>/nfr.yaml --input updated.json
+python3 <スキルディレクトリ>/scripts/nfr_workflow.py register --data <path>/nfr.cue --input updated.json
 ```
 
 statusの意味: `open`（未対応）/ `accepted`（受入・設計書へ反映予定）/ `rejected`(見送り・理由をresponseに記録) / `reflected`（設計書へ反映済み）。
@@ -222,7 +231,7 @@ statusの意味: `open`（未対応）/ `accepted`（受入・設計書へ反映
 1. **整合性チェック（必須ゲート）**:
 
 ```bash
-python3 <スキルディレクトリ>/scripts/nfr_workflow.py check --data <path>/nfr.yaml
+python3 <スキルディレクトリ>/scripts/nfr_workflow.py check --data <path>/nfr.cue
 ```
 
 ERRORが残っている場合はユーザーに提示し、registerで値を修正してから進む（WARNは報告のうえ続行可）。
@@ -231,7 +240,7 @@ ERRORが残っている場合はユーザーに提示し、registerで値を修�
 
 ```bash
 python3 <スキルディレクトリ>/scripts/nfr_workflow.py generate-design \
-  --data <path>/nfr.yaml --output <path>/design.md
+  --data <path>/nfr.cue --output <path>/design.md
 ```
 
    - `accepted` の指摘が要件値の変更を伴う場合は、生成前にregisterでデータへ反映する（この時点では状態を `accepted` のままにする）。`generate-design` と `export-word` の成功を確認してから、`update-feedback --status reflected` で状態を更新する（生成が失敗・中断したときに「反映済み」だけが残るのを防ぐ）
@@ -242,7 +251,7 @@ python3 <スキルディレクトリ>/scripts/nfr_workflow.py generate-design \
 
 ```bash
 python3 <スキルディレクトリ>/scripts/nfr_workflow.py export-word \
-  --data <path>/nfr.yaml --design <path>/design.md --output <path>/<システム名>-運用設計書-<YYYYMMDD>.docx
+  --data <path>/nfr.cue --design <path>/design.md --output <path>/<システム名>-運用設計書-<YYYYMMDD>.docx
 ```
 
 ```text
@@ -269,15 +278,16 @@ Excelおよび運用設計書付録の優先度は、**後続の設計・構築�
 
 1. **推測による補完の禁止**: ヒアリングで確認できなかった値を推測で登録しない。IPA推奨値を仮設定する場合は必ず `note` に「推奨値（要確認）」と明記する
 2. **顧客指摘の無断反映の禁止**: 取り込んだ指摘は必ずユーザー承認を得てから対応方針を確定・反映する
-3. **YAMLデータが唯一の正**: 選択値・指摘の正データは `nfr.yaml`。Excel・設計書Markdown・Wordはすべてそこからの機械生成物であり、直接編集して正とすることはしない（顧客の記入は必ずimport-feedbackで取り込み、値の修正はregisterで行って再生成する）。「データ整合性の担保機構」の禁止事項（.dbファイルの作成・AIによるYAML直接編集）を遵守する
+3. **CUEデータが唯一の正**: 選択値・指摘の正データは `nfr.cue`。Excel・設計書Markdown・Wordはすべてそこからの機械生成物であり、直接編集して正とすることはしない（顧客の記入は必ずimport-feedbackで取り込み、値の修正はregisterで行って再生成する）。「データ整合性の担保機構」の禁止事項（.dbファイルの作成・AIによるデータファイルの直接編集）を遵守する
 4. **AIによる本文生成の禁止**: 設計書本文はgenerate-designによる機械生成のみ。AIがWriteやEditで設計書の値・本文を記述してはならない（矛盾・転記ミスの混入を防ぐため）
 5. **スクリプトエラー時のフォールバック**: openpyxl/python-docxが導入できない環境では、dump・generate-designのMarkdown出力を成果物として提示し、Excel/Word変換は環境の整った場所で実行するよう案内する
 
 ## リソース
 
 ### scripts/
-- `nfr_workflow.py`: ワークフロー管理CLI。サブコマンド: `init` / `validate` / `hearing-sheet` / `register` / `status` / `export-excel` / `import-feedback` / `list-feedback` / `update-feedback` / `check` / `generate-design` / `dump` / `export-word`
-- `nfr_schema.sql`: 制約スキーマの正定義（SQL DDL。全コマンドがインメモリSQLite構築時に読み込み、YAMLの全行を検証する）
+- `nfr_workflow.py`: ワークフロー管理CLI。サブコマンド: `init` / `sync-schema` / `validate` / `hearing-sheet` / `register` / `status` / `export-excel` / `import-feedback` / `list-feedback` / `update-feedback` / `check` / `generate-design` / `dump` / `export-word`
+- `nfr_schema.cue`: データの型・列挙・形式の正定義（CUE。全コマンドが `cue export` で適用し、`init` / `sync-schema` がデータファイル横へ複製する）
+- `nfr_schema.sql`: 項目マスタとの照合・一意性の正定義（SQL DDL。全コマンドがインメモリSQLite構築時に読み込み、データの全行を検証する）
 
 ### assets/master/
 - `ipa_nfr_items_ja.csv`: IPA非機能要求グレード項目マスタ（88項目・優先度分類済み・全項目のヒアリング質問文つき）
@@ -286,7 +296,7 @@ Excelおよび運用設計書付録の優先度は、**後続の設計・構築�
 - `design_template_ja.md`: 運用設計書の機械生成用テンプレート（`{{value:A.2.1.1}}` 形式のプレースホルダにDB値を代入。全88項目をカバー）
 
 ### references/
-- `db_schema_ja.md`: データ形式（YAML）・制約スキーマ・register用JSON形式の定義
+- `db_schema_ja.md`: データ形式（CUE）・2つの制約スキーマ（CUE・SQL）・置き場所・register用JSON形式の定義
 - `priority_classification_ja.md`: 優先度分類の基準と調整方法
 - `hearing_guide_ja.md`: 優先度順ヒアリングガイド（質問の順序・グルーピングと選択肢の提示方法）
 - `ipa_levels_ja.md`: IPAモデルシステム分類・稼働率レベル・RTO/RPO推奨値の定義（ヒアリング時の推奨値提示に使用）

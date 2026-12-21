@@ -4,11 +4,12 @@
 ヒアリング結果の登録、顧客レビュー用Excelの出力、顧客指摘の取り込み、
 運用設計書（Word）の生成を行う。
 
-依存ライブラリ: pyyaml（データ保存）、openpyxl（Excel）、python-docx（Word）
-    pip install pyyaml openpyxl python-docx
+依存: cue コマンド（データの評価・検証）、openpyxl（Excel）、python-docx（Word）
+    pip install openpyxl python-docx
 
 サブコマンド:
-    init             データファイル（YAML）を初期化する
+    init             データファイル（CUE）を初期化し、同じフォルダにスキーマを配置する
+    sync-schema      データファイル横のスキーマ複製を同梱版に合わせる
     validate         データファイルをロードして全制約を検証する（手編集後の確認用）
     hearing-sheet    ヒアリング質問一覧（未登録項目・優先度順）をMarkdownで出力する
     register         ヒアリング結果（選択レベル・値）をJSONから登録する
@@ -23,16 +24,17 @@
     export-word      Markdownの運用設計書をWord（.docx）に変換し付録を追加する
 
 == データ整合性の担保機構（重要） ==
-永続化される正データは人間可読なYAMLファイル（nfr.yaml）ただ1つ。
-SQLiteはディスクに一切保存せず、全サブコマンドが起動時に必ず
-「YAMLロード → :memory: SQLiteを nfr_schema.sql から構築 → 全行INSERT」
-を行う（load_data関数が唯一の入口）。このINSERT時にCHECK/FK/PK/NOT NULL
-の全制約が検証されるため、YAMLの変更（手編集含む）は次のコマンド実行時に
-必ず最新のSQLite上で検証される。書き込みは検証済みインメモリDBの直列化
+永続化される正データはCUEファイル（nfr.cue、package nfr）ただ1つ。
+全サブコマンドが起動時に必ず次の2段の検証を通す（load_data関数が唯一の入口）。
+  1. `cue export <nfr.cue> nfr_schema.cue`: 型・列挙・形式（nfr_schema.cue）
+  2. :memory: SQLite（nfr_schema.sql）へ全行INSERT: 項目マスタとの照合・一意性
+SQLiteはディスクに一切保存しない。データの変更（手編集含む）は次のコマンド
+実行時に必ず両方の検証を受ける。書き込みは検証済みインメモリDBの直列化
 ＋ラウンドトリップ検証＋原子的renameで行う（save_dataが唯一の出口）。
+requirement-management の「CUEが正、構造は cue vet、参照は reqctl.py」と同じ分担。
 
 設計方針: ドキュメント生成と整合性チェックは本スクリプトが機械的に行い、
-YAMLを単一の情報源とすることでドキュメント間の矛盾・記載漏れを排除する。
+CUEを単一の情報源とすることでドキュメント間の矛盾・記載漏れを排除する。
 AI（ヒアリング・顧客指摘への対応方針の判断）とは役割を分離している。
 """
 
@@ -43,8 +45,10 @@ import csv
 import json
 import os
 import re
+import shutil
 import signal
 import sqlite3
+import subprocess
 import sys
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
@@ -62,6 +66,8 @@ DEFAULT_TEMPLATE = (
     / "assets" / "templates" / "design_template_ja.md"
 )
 SCHEMA_PATH = Path(__file__).resolve().parent / "nfr_schema.sql"
+CUE_SCHEMA_PATH = Path(__file__).resolve().parent / "nfr_schema.cue"
+TOP_LEVEL_KEYS = {"format_version", "project", "selections", "feedback"}
 
 SHEET_GRADE = "非機能要求グレード"
 SHEET_EXTRA = "グレード外要求"
@@ -79,36 +85,107 @@ def die(msg: str) -> None:
     sys.exit(1)
 
 
-def _import_yaml():
-    """pyyamlを読み込む（未導入時は導入方法を案内して終了する）。"""
+def _cue_bin() -> str:
+    """cue コマンドのパスを返す（未導入時は導入方法を案内して終了する）。"""
+    cue = os.environ.get("CUE_BIN") or shutil.which("cue")
+    if not cue:
+        die(
+            "cue コマンドが見つかりません。導入してください"
+            "（例: brew install cue-lang/tap/cue / go install cuelang.org/go/cmd/cue@latest）"
+        )
+    return cue
+
+
+def _cue_export(data_path: Path) -> dict:
+    """データファイル（CUE）を同梱スキーマ込みで評価し、JSONとして返す。
+
+    `cue export` はスキーマとの単一化（型・列挙・形式の検証）と具体値化を
+    同時に行う。スキーマ違反・構文エラー・同一キーへの矛盾した値はここで失敗する。
+    """
+    if not CUE_SCHEMA_PATH.exists():
+        die(f"スキーマ定義が見つかりません: {CUE_SCHEMA_PATH}")
+    if data_path.suffix != ".cue":
+        die(f"データファイルは .cue で指定してください: {data_path}")
     try:
-        import yaml
-    except ImportError:
-        die("pyyaml がインストールされていません: pip install pyyaml")
-    return yaml
+        r = subprocess.run(
+            [_cue_bin(), "export", str(data_path), str(CUE_SCHEMA_PATH), "--out", "json"],
+            capture_output=True, text=True, encoding="utf-8", check=False,
+        )
+    except OSError as e:
+        die(f"cue コマンドを実行できません: {e}")
+    if r.returncode != 0:
+        die(f"CUEの検証に失敗しました（{data_path}）:\n{r.stderr.strip()}")
+    try:
+        return json.loads(r.stdout)
+    except json.JSONDecodeError as e:
+        die(f"cue export の出力を解釈できません: {e}")
 
 
-def _strict_yaml_load(text: str):
-    """重複キーをエラーとして検出するYAMLロード。"""
-    yaml = _import_yaml()
+_CUE_IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
-    class _StrictLoader(yaml.SafeLoader):
-        """重複キー検出用のSafeLoader派生クラス。"""
 
-    def _construct_mapping(loader, node, deep=False):
-        """マッピング構築時に重複キー（同一項目IDの二重定義等）を検出する。"""
-        mapping = {}
-        for key_node, value_node in node.value:
-            key = loader.construct_object(key_node, deep=deep)
-            if key in mapping:
-                raise yaml.YAMLError(f"重複キーがあります: {key}")
-            mapping[key] = loader.construct_object(value_node, deep=deep)
-        return mapping
+def _cue_value(v, indent: int) -> str:
+    """Pythonの値をCUEの値表記へ変換する（文字列はJSON互換のエスケープ）。"""
+    pad = "\t" * indent
+    if isinstance(v, dict):
+        if not v:
+            return "{}"
+        lines = ["{"]
+        for k, val in v.items():
+            key = k if _CUE_IDENT.match(k) and not k.startswith("_") else json.dumps(k, ensure_ascii=False)
+            lines.append(f"{pad}\t{key}: {_cue_value(val, indent + 1)}")
+        lines.append(f"{pad}}}")
+        return "\n".join(lines)
+    if isinstance(v, list):
+        if not v:
+            return "[]"
+        lines = ["["]
+        for val in v:
+            lines.append(f"{pad}\t{_cue_value(val, indent + 1)},")
+        lines.append(f"{pad}]")
+        return "\n".join(lines)
+    # str / int / None / bool はJSON表記がそのままCUEの値になる
+    return json.dumps(v, ensure_ascii=False)
 
-    _StrictLoader.add_constructor(
-        yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _construct_mapping
-    )
-    return yaml.load(text, Loader=_StrictLoader)
+
+def _to_cue_text(doc: dict) -> str:
+    """保存用の辞書を package nfr のCUEファイル本文へ変換する。"""
+    lines = [
+        "// IPA非機能要求グレード 非機能要件データ（nfr_workflow.py が管理する正データ）",
+        "// 登録・更新はスクリプト経由で行う。人の手編集は可（次のコマンド実行時に検証される）",
+        "package nfr",
+        "",
+    ]
+    for k, v in doc.items():
+        lines.append(f"{k}: {_cue_value(v, 0)}")
+    return "\n".join(lines) + "\n"
+
+
+def _install_schema_copy(data_path: Path) -> None:
+    """データファイルと同じフォルダにスキーマを複製する（cue vet ./... で検査させるため）。"""
+    dest = data_path.parent / CUE_SCHEMA_PATH.name
+    bundled = CUE_SCHEMA_PATH.read_text(encoding="utf-8")
+    if dest.exists() and dest.read_text(encoding="utf-8") == bundled:
+        return
+    dest.write_text(bundled, encoding="utf-8")
+    print(f"スキーマを配置しました: {dest}")
+
+
+def _check_schema_copy(data_path: Path) -> None:
+    """データファイル横のスキーマ複製がスキル同梱版と一致するか確認する（不一致は警告のみ）。"""
+    dest = data_path.parent / CUE_SCHEMA_PATH.name
+    if not dest.exists():
+        print(
+            f"警告: {dest} がありません。cue vet で単体検査させる場合は"
+            f" `sync-schema --data {data_path}` で配置してください",
+            file=sys.stderr,
+        )
+    elif dest.read_text(encoding="utf-8") != CUE_SCHEMA_PATH.read_text(encoding="utf-8"):
+        print(
+            f"警告: {dest} がスキル同梱のスキーマと異なります（本スクリプトは同梱版で検証します）。"
+            f" `sync-schema --data {data_path}` で更新してください",
+            file=sys.stderr,
+        )
 
 
 def _build_conn(master_path=None) -> sqlite3.Connection:
@@ -146,10 +223,10 @@ def _file_digest(path: Path) -> str:
 
 
 def _resolve_master(master_file, data_path: Path):
-    """YAMLに保存されたマスタ参照を実パスへ解決する。
+    """データファイルに保存されたマスタ参照を実パスへ解決する。
 
-    相対パスはYAMLの置かれたディレクトリ基準で解決する。旧形式（カレント基準で
-    保存されたもの）の相対パスは、YAML基準で見つからない場合のみカレント基準へ戻す。
+    相対パスはデータファイルの置かれたディレクトリ基準で解決する。旧形式（カレント基準で
+    保存されたもの）の相対パスは、データファイル基準で見つからない場合のみカレント基準へ戻す。
     """
     if not master_file:
         return None
@@ -161,7 +238,7 @@ def _resolve_master(master_file, data_path: Path):
 
 
 def _master_ref_for_storage(master, data_path: str):
-    """init --master で指定されたパスを、YAML基準の相対パス（不可なら絶対パス）にして返す。"""
+    """init --master で指定されたパスを、データファイル基準の相対パス（不可なら絶対パス）にして返す。"""
     if not master:
         return None
     target = Path(master).resolve()
@@ -179,22 +256,22 @@ def _md_cell(text) -> str:
 
 
 def load_data(data_path: str) -> sqlite3.Connection:
-    """唯一のデータ入口: YAMLをロードし、インメモリSQLiteを構築して全制約を検証する。
+    """唯一のデータ入口: CUEを評価し、インメモリSQLiteを構築して全制約を検証する。
 
-    YAMLの変更（手編集を含む）は必ずここを通り、その時点の最新内容で
-    再構築されたSQLite上でCHECK/FK/PK/NOT NULL制約の検証を受ける。
-    違反があればYAMLを一切変更せずエラー終了する。
+    検証は2段で行う。
+    1. `cue export`（同梱スキーマ nfr_schema.cue との単一化）: 型・列挙・形式
+    2. インメモリSQLite（nfr_schema.sql）: 項目マスタとの照合（FK）・一意性（PK）
+    データの変更（手編集を含む）は必ずここを通る。違反があればデータを一切変更せずエラー終了する。
     """
-    yaml = _import_yaml()
     path = Path(data_path)
     if not path.exists():
         die(f"データファイルが見つかりません: {data_path}（先に init を実行してください）")
-    try:
-        doc = _strict_yaml_load(path.read_text(encoding="utf-8"))
-    except yaml.YAMLError as e:
-        die(f"YAMLの読み込みに失敗しました（{data_path}）: {e}")
+    doc = _cue_export(path)
     if not isinstance(doc, dict) or "project" not in doc:
-        die(f"データ形式が不正です（projectセクションがありません）: {data_path}")
+        die(f"データ形式が不正です（projectがありません）: {data_path}")
+    unknown = sorted(set(doc) - TOP_LEVEL_KEYS)
+    if unknown:
+        die(f"データに未定義のフィールドがあります: {', '.join(unknown)}（{data_path}）")
     fmt = doc.get("format_version")
     if type(fmt) is not int or fmt != 1:
         die(
@@ -262,7 +339,7 @@ def load_data(data_path: str) -> sqlite3.Connection:
 
 
 def _serialize(conn) -> dict:
-    """インメモリDBの内容を保存用のYAML構造（辞書）へ直列化する。
+    """インメモリDBの内容を保存用の構造（辞書）へ直列化する。
 
     item_name / priority は人間の可読性のための参考表示で、保存のたびに
     項目マスタから自動付記される（ロード時は無視される）。
@@ -332,21 +409,19 @@ def _core_state(conn) -> tuple:
 
 
 def save_data(conn, data_path: str) -> None:
-    """唯一のデータ出口: 検証済みインメモリDBをYAMLへ直列化して原子的に保存する。
+    """唯一のデータ出口: 検証済みインメモリDBをCUEへ直列化して原子的に保存する。
 
-    書き込み前に「直列化 → 再ロード（＝全制約の再検証） → 内容一致」の
-    ラウンドトリップ検証を行い、一致しない場合は元ファイルを変更せず終了する。
+    書き込み前に「直列化 → 再ロード（＝cue export とSQLiteによる全制約の再検証）
+    → 内容一致」のラウンドトリップ検証を行い、一致しない場合は元ファイルを変更せず終了する。
     """
-    yaml = _import_yaml()
+    path = Path(data_path)
+    if path.suffix != ".cue":
+        die(f"データファイルは .cue で指定してください: {data_path}")
     conn.execute("UPDATE project SET updated_at = ?", (now(),))
     conn.commit()
-    doc = _serialize(conn)
-    text = yaml.safe_dump(
-        doc, allow_unicode=True, sort_keys=False, width=10**6,
-        default_flow_style=False,
-    )
-    path = Path(data_path)
-    tmp = path.with_name(path.name + ".tmp")
+    text = _to_cue_text(_serialize(conn))
+    # 一時ファイルも拡張子 .cue にする（cue はファイル拡張子で形式を判定するため）
+    tmp = path.with_name(f".{path.stem}.tmp.cue")
     tmp.write_text(text, encoding="utf-8")
     try:
         conn2 = load_data(str(tmp))
@@ -373,9 +448,10 @@ def save_data(conn, data_path: str) -> None:
 
 # ---------------------------------------------------------------- init
 def cmd_init(args) -> None:
-    """データファイル（YAML）を初期化し、プロジェクト情報を登録する。"""
+    """データファイル（CUE）を初期化し、プロジェクト情報を登録する。"""
     if Path(args.data).exists() and not args.force:
         die(f"データファイルが既に存在します: {args.data}（上書きする場合は --force を指定）")
+    Path(args.data).parent.mkdir(parents=True, exist_ok=True)
     conn = _build_conn(args.master)
     conn.execute(
         "INSERT INTO project (id, system_name, model_system, master_file,"
@@ -389,6 +465,7 @@ def cmd_init(args) -> None:
     ).fetchall()
     summary = {r["priority"]: r["n"] for r in counts}
     save_data(conn, args.data)
+    _install_schema_copy(Path(args.data))
     print(f"データファイルを初期化しました: {args.data}")
     print(f"  システム名: {args.project} / モデルシステム{args.model_system}")
     total = sum(summary.values())
@@ -399,10 +476,22 @@ def cmd_init(args) -> None:
     conn.close()
 
 
+# ---------------------------------------------------------------- sync-schema
+def cmd_sync_schema(args) -> None:
+    """データファイル横のスキーマ複製をスキル同梱版に合わせる。"""
+    path = Path(args.data)
+    if not path.exists():
+        die(f"データファイルが見つかりません: {args.data}（先に init を実行してください）")
+    load_data(args.data).close()
+    _install_schema_copy(path)
+    print(f"スキーマは同梱版と一致しています: {path.parent / CUE_SCHEMA_PATH.name}")
+
+
 # ---------------------------------------------------------------- validate
 def cmd_validate(args) -> None:
     """データファイルをロードして全制約を検証する（手編集後の確認用）。"""
     conn = load_data(args.data)
+    _check_schema_copy(Path(args.data))
     n_sel = conn.execute("SELECT COUNT(*) AS n FROM selections").fetchone()["n"]
     n_fb = conn.execute("SELECT COUNT(*) AS n FROM feedback").fetchone()["n"]
     p = conn.execute("SELECT * FROM project").fetchone()
@@ -1540,51 +1629,55 @@ def main() -> None:
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p = sub.add_parser("init", help="データファイル（YAML）の初期化")
-    p.add_argument("--data", required=True, help="データファイル（nfr.yaml）のパス")
+    p = sub.add_parser("init", help="データファイル（CUE）の初期化とスキーマの配置")
+    p.add_argument("--data", required=True, help="データファイル（nfr.cue）のパス")
     p.add_argument("--project", required=True, help="対象システム名")
     p.add_argument("--model-system", type=int, required=True, choices=[1, 2, 3])
     p.add_argument("--master", help="項目マスタCSV（省略時は同梱マスタ。指定時はデータファイルに記録される）")
     p.add_argument("--force", action="store_true", help="既存データファイルを上書き")
     p.set_defaults(func=cmd_init)
 
+    p = sub.add_parser("sync-schema", help="データファイル横のスキーマ複製を同梱版に合わせる")
+    p.add_argument("--data", required=True, help="データファイル（nfr.cue）のパス")
+    p.set_defaults(func=cmd_sync_schema)
+
     p = sub.add_parser("validate", help="データファイルの全制約検証（手編集後の確認用）")
-    p.add_argument("--data", required=True, help="データファイル（nfr.yaml）のパス")
+    p.add_argument("--data", required=True, help="データファイル（nfr.cue）のパス")
     p.set_defaults(func=cmd_validate)
 
     p = sub.add_parser("hearing-sheet", help="ヒアリング質問一覧のMarkdown出力")
-    p.add_argument("--data", required=True, help="データファイル（nfr.yaml）のパス")
+    p.add_argument("--data", required=True, help="データファイル（nfr.cue）のパス")
     p.add_argument("--priority", choices=["高", "中", "低"], help="優先度で絞り込み")
     p.add_argument("--all", action="store_true", help="登録済み項目も含める（現在値つき）")
     p.add_argument("--output", help="出力先ファイル（省略時は標準出力）")
     p.set_defaults(func=cmd_hearing_sheet)
 
     p = sub.add_parser("register", help="ヒアリング結果のJSON登録")
-    p.add_argument("--data", required=True, help="データファイル（nfr.yaml）のパス")
+    p.add_argument("--data", required=True, help="データファイル（nfr.cue）のパス")
     p.add_argument("--input", required=True, help="JSONファイルパス（- で標準入力）")
     p.set_defaults(func=cmd_register)
 
     p = sub.add_parser("status", help="登録・指摘対応状況サマリー")
-    p.add_argument("--data", required=True, help="データファイル（nfr.yaml）のパス")
+    p.add_argument("--data", required=True, help="データファイル（nfr.cue）のパス")
     p.set_defaults(func=cmd_status)
 
     p = sub.add_parser("export-excel", help="顧客レビュー用Excel出力")
-    p.add_argument("--data", required=True, help="データファイル（nfr.yaml）のパス")
+    p.add_argument("--data", required=True, help="データファイル（nfr.cue）のパス")
     p.add_argument("--output", required=True, help="出力先 .xlsx パス")
     p.set_defaults(func=cmd_export_excel)
 
     p = sub.add_parser("import-feedback", help="顧客記入済みExcelの取り込み")
-    p.add_argument("--data", required=True, help="データファイル（nfr.yaml）のパス")
+    p.add_argument("--data", required=True, help="データファイル（nfr.cue）のパス")
     p.add_argument("--input", required=True, help="顧客記入済み .xlsx パス")
     p.set_defaults(func=cmd_import_feedback)
 
     p = sub.add_parser("list-feedback", help="指摘一覧（JSON）")
-    p.add_argument("--data", required=True, help="データファイル（nfr.yaml）のパス")
+    p.add_argument("--data", required=True, help="データファイル（nfr.cue）のパス")
     p.add_argument("--status", choices=["open", "accepted", "rejected", "reflected"])
     p.set_defaults(func=cmd_list_feedback)
 
     p = sub.add_parser("update-feedback", help="指摘の対応方針・状態更新")
-    p.add_argument("--data", required=True, help="データファイル（nfr.yaml）のパス")
+    p.add_argument("--data", required=True, help="データファイル（nfr.cue）のパス")
     p.add_argument("--id", type=int, required=True)
     p.add_argument("--response", help="対応方針")
     p.add_argument("--status", choices=["open", "accepted", "rejected", "reflected"])
@@ -1592,22 +1685,22 @@ def main() -> None:
     p.set_defaults(func=cmd_update_feedback)
 
     p = sub.add_parser("check", help="要件値の整合性を機械検証（ERRORで終了コード1）")
-    p.add_argument("--data", required=True, help="データファイル（nfr.yaml）のパス")
+    p.add_argument("--data", required=True, help="データファイル（nfr.cue）のパス")
     p.set_defaults(func=cmd_check)
 
     p = sub.add_parser("generate-design", help="運用設計書Markdownの機械生成")
-    p.add_argument("--data", required=True, help="データファイル（nfr.yaml）のパス")
+    p.add_argument("--data", required=True, help="データファイル（nfr.cue）のパス")
     p.add_argument("--output", required=True, help="出力先 .md パス")
     p.add_argument("--template", help="テンプレート（省略時は同梱テンプレート）")
     p.set_defaults(func=cmd_generate_design)
 
     p = sub.add_parser("dump", help="DB内容の出力（設計書生成の入力）")
-    p.add_argument("--data", required=True, help="データファイル（nfr.yaml）のパス")
+    p.add_argument("--data", required=True, help="データファイル（nfr.cue）のパス")
     p.add_argument("--format", choices=["json", "markdown"], default="markdown")
     p.set_defaults(func=cmd_dump)
 
     p = sub.add_parser("export-word", help="Markdown運用設計書のWord変換＋付録追加")
-    p.add_argument("--data", required=True, help="データファイル（nfr.yaml）のパス")
+    p.add_argument("--data", required=True, help="データファイル（nfr.cue）のパス")
     p.add_argument("--design", required=True, help="運用設計書Markdownファイル")
     p.add_argument("--output", required=True, help="出力先 .docx パス")
     p.set_defaults(func=cmd_export_word)

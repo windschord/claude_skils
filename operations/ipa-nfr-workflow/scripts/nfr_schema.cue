@@ -1,0 +1,63 @@
+package nfr
+
+// =============================================================
+// IPA非機能要求グレード ワークフロー データスキーマ（CUE）
+//
+// 正データは nfr.cue（package nfr）ただ1つ。本スキーマは
+//   - nfr_workflow.py の全コマンドが読み込み時に `cue export` で適用する
+//   - init がデータファイルと同じフォルダへ複製する（spec/nfr/ に置けば
+//     requirement-management の品質ゲート段1 `cue vet -c ./spec/...` でも検査される）
+// 役割分担: 値の型・列挙・形式は本スキーマ（cue vet）、項目マスタとの照合・
+// 一意性・業務ルールは nfr_workflow.py（nfr_schema.sql のインメモリSQLiteと check）。
+// =============================================================
+
+#DateTime: =~"^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$" // JST
+#ItemID:   =~"^[A-F]\\.[0-9]+\\.[0-9]+\\.[0-9]+$"                     // IPA 4階層ID（例: A.2.1.1）
+#Priority: "高" | "中" | "低"
+
+#Project: {
+	system_name:  string & !=""
+	model_system: 1 | 2 | 3 // IPAモデルシステム分類
+	master_file?: string | null // カスタム項目マスタCSVのパス（既定マスタ使用時は null）
+	created_at?:  #DateTime
+	updated_at?:  #DateTime
+}
+
+#Selection: {
+	item_name?: string | null   // 参考表示（保存のたびにマスタから自動付記。編集しても無視される）
+	priority?:  #Priority | null // 同上
+	level?:     "" | =~"^L[0-5]$" | null
+	value?:     string | null
+	note?:      string | null
+	customer_judgement?: "未確認" | "承認" | "要修正" | "要協議"
+	updated_at?:         #DateTime
+}
+
+#Feedback: {
+	id:                  int & >=1
+	kind:                "item" | "out_of_grade"
+	item_id?:            #ItemID | null
+	item_name?:          string | null // 参考表示
+	classification?:     string | null
+	feedback:            string & !=""
+	background?:         string | null
+	requested_priority?: string | null
+	judgement?:          string | null
+	response?:           string | null
+	status?:             "open" | "accepted" | "rejected" | "reflected"
+	imported_at?:        #DateTime
+	// グレード項目への指摘は対象項目が必須
+	if kind == "item" {
+		item_id: #ItemID
+	}
+}
+
+// データ全体（定義なので閉じた構造。未定義のフィールドや項目ID形式でないキーは拒否される）
+#NFR: {
+	format_version: 1
+	project:        #Project
+	selections: [#ItemID]: #Selection
+	feedback: [...#Feedback]
+}
+
+#NFR

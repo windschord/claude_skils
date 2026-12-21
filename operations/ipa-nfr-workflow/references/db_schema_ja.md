@@ -1,52 +1,80 @@
 # データ形式・制約スキーマリファレンス
 
-`nfr_workflow.py` が管理するデータの保存形式（YAML）、制約スキーマ（SQL DDL）、各サブコマンドの入出力形式を定義する。
+`nfr_workflow.py` が管理するデータの保存形式（CUE）、2つの制約スキーマ（CUE・SQL DDL）、各サブコマンドの入出力形式を定義する。
 
-## データ保持の仕組み（YAML単一正＋インメモリSQLite検証）
+## データ保持の仕組み（CUE単一正＋2段の検証）
 
-- **永続化される正データは人間可読なYAMLファイル（`nfr.yaml`）ただ1つ**。Git diffで変更をレビューできる
-- **SQLiteはディスクに保存されない**。`init` を除く全サブコマンドが起動時に「YAMLロード → `:memory:` SQLiteを制約スキーマから再構築 → 全行INSERT」を行い、この時点でCHECK/FK/PK/NOT NULLの全制約が検証される。YAMLの変更（手編集含む）は次のコマンド実行時に必ず最新内容で検証される（`init` は新規作成のためロードしないが、保存時のラウンドトリップ検証で同じロード処理による検証を受ける）
-- **保存はラウンドトリップ検証つき**: 「検証済みインメモリDBの直列化 → 再ロードによる再検証 → 内容一致確認 → 原子的rename」の順で行われ、制約違反の内容や壊れたファイルがYAMLに残ることはない
+requirement-management（`spec/` のCUEが正、構造は `cue vet`、参照は `reqctl.py`）と同じ分担にそろえている。
+
+- **永続化される正データはCUEファイル（`nfr.cue`、`package nfr`）ただ1つ**。Git diffで変更をレビューできる
+- **全サブコマンドが起動時に2段で検証する**（`init` は保存時のラウンドトリップ検証で同じ処理を受ける）
+
+| 段 | 仕組み | 検証内容 | 定義 |
+|----|--------|----------|------|
+| 1 | `cue export <nfr.cue> scripts/nfr_schema.cue` | 型・列挙・形式（モデルシステム1〜3、顧客判定・状態の許容値、レベル L0-L5、項目ID形式、未定義フィールドの拒否、同一キーへの矛盾した値） | `scripts/nfr_schema.cue` |
+| 2 | インメモリSQLite（`:memory:`）へ全行INSERT | 項目マスタとの照合（FK）・一意性（PK）・NOT NULL | `scripts/nfr_schema.sql` |
+
+- **SQLiteはディスクに保存されない**。データの変更（手編集含む）は次のコマンド実行時に必ず両方の検証を受ける
+- **保存はラウンドトリップ検証つき**: 「検証済みインメモリDBの直列化（CUE）→ 再ロードによる2段の再検証 → 内容一致確認 → 原子的rename」の順で行われ、制約違反の内容や壊れたファイルが残ることはない
 - 手編集後の明示的な確認には `validate` サブコマンドを使う
 - **同時更新の検出**: 読み込み後に別プロセスがデータファイルを更新していた場合、保存を中止してエラー終了する（先の更新を上書きして消さないため）。厳密な排他制御ではないので、同じデータファイルに対するコマンドは並行実行せず順に実行すること
+- `cue` コマンドが必要（例: `brew install cue-lang/tap/cue` / `go install cuelang.org/go/cmd/cue@latest`）。別の場所の `cue` を使う場合は環境変数 `CUE_BIN` で指定する
 
-## 保存形式（nfr.yaml）
+## 置き場所とスキーマの複製
 
-```yaml
-format_version: 1          # 必須。1のみ許容（欠落・他の値はロード時に拒否される）
-project:
-  system_name: B2B受発注管理SaaS
-  model_system: 2          # 1〜3のみ許容
-  master_file: null        # カスタム項目マスタ使用時のみ。YAMLのあるディレクトリ基準の相対パス（initが変換して保存）
-  created_at: '2026-07-24 11:41:00'
-  updated_at: '2026-07-24 11:41:00'
-selections:                # 項目IDをキーとするマッピング（重複キーはロード時にエラー）
-  A.2.1.1:
-    item_name: 稼働率       # 参考表示（保存のたびにマスタから自動付記。編集しても無視される）
-    priority: 高            # 同上
-    level: L3
-    value: 99.9%
-    note: 推奨値で合意
-    customer_judgement: 未確認   # 未確認/承認/要修正/要協議のみ許容
-    updated_at: '2026-07-24 11:41:00'
-feedback:                  # 指摘のリスト
-- id: 1
-  kind: item               # item / out_of_grade のみ許容
-  item_id: A.2.1.1         # マスタに存在するIDのみ許容（FK相当）
-  item_name: 稼働率         # 参考表示
-  classification: null
-  feedback: 稼働率は99.95%にしてほしい
-  background: null
-  requested_priority: null
-  judgement: 要修正
-  response: null
-  status: open             # open/accepted/rejected/reflected のみ許容
-  imported_at: '2026-07-24 11:45:00'
+- 既定の置き場所は `spec/nfr/nfr.cue`。`init` は同じフォルダにスキル同梱のスキーマを `nfr_schema.cue` として複製する
+- requirement-management の品質ゲートを入れたリポジトリでは、段1の `cue vet -c ./spec/...` がこのフォルダも検査する（`spec/` 直下の要求 `package spec` とは別パッケージなので互いに干渉しない。`cue export ./spec` の対象にも入らない）
+- スクリプト自身は常にスキル同梱のスキーマで検証する。複製が古い・ない場合は `validate` が警告するので、`sync-schema --data <path>/nfr.cue` で同梱版に合わせる
+
+## 保存形式（nfr.cue）
+
+```cue
+package nfr
+
+format_version: 1 // 必須。1のみ許容
+project: {
+	system_name: "B2B受発注管理SaaS"
+	model_system: 2 // 1〜3のみ許容
+	master_file: null // カスタム項目マスタ使用時のみ。データファイルのあるフォルダ基準の相対パス（initが変換して保存）
+	created_at: "2026-07-24 11:41:00"
+	updated_at: "2026-07-24 11:41:00"
+}
+selections: { // 項目IDをキーとするマッピング（同一キーへの矛盾した値はエラー）
+	"A.2.1.1": {
+		item_name: "稼働率" // 参考表示（保存のたびにマスタから自動付記。編集しても無視される）
+		priority: "高" // 同上
+		level: "L3" // L0〜L5・空文字・null のみ許容
+		value: "99.9%"
+		note: "推奨値で合意"
+		customer_judgement: "未確認" // 未確認/承認/要修正/要協議のみ許容
+		updated_at: "2026-07-24 11:41:00"
+	}
+}
+feedback: [ // 指摘のリスト
+	{
+		id: 1
+		kind: "item" // item / out_of_grade のみ許容。item は item_id 必須
+		item_id: "A.2.1.1" // マスタに存在するIDのみ許容（段2のFK）
+		item_name: "稼働率" // 参考表示
+		classification: null
+		feedback: "稼働率は99.95%にしてほしい"
+		background: null
+		requested_priority: null
+		judgement: "要修正"
+		response: null
+		status: "open" // open/accepted/rejected/reflected のみ許容
+		imported_at: "2026-07-24 11:45:00"
+	},
+]
 ```
+
+## 制約スキーマ定義（CUE）
+
+型・列挙・形式の正定義は `scripts/nfr_schema.cue`。データ全体を閉じた定義（`#NFR`）として埋め込むため、未定義のフィールドや項目ID形式でないキーは拒否される。
 
 ## 制約スキーマ定義（SQL）
 
-**制約の正定義は `scripts/nfr_schema.sql`**。全コマンドがインメモリSQLite構築時にこのSQLファイルを読み込み、YAMLの全行が以下の制約検証を受ける。スキーマ変更はSQLファイルに対して行うこと（Pythonコード内にDDLを重複定義しない）。
+**マスタ照合・一意性の正定義は `scripts/nfr_schema.sql`**。全コマンドがインメモリSQLite構築時にこのSQLファイルを読み込み、データの全行が以下の制約検証を受ける。スキーマ変更はSQLファイルに対して行うこと（Pythonコード内にDDLを重複定義しない）。値の許容範囲を変える場合は `nfr_schema.cue` と両方をそろえる。
 
 ```sql
 -- プロジェクト情報（1案件=1データファイル のため常に1行）
@@ -60,7 +88,7 @@ CREATE TABLE IF NOT EXISTS project (
     updated_at   TEXT    NOT NULL                      -- 更新日時（JST）
 );
 
--- 項目マスタ（全コマンドが assets/master/ipa_nfr_items_ja.csv から毎回ロード。YAMLには保存されない）
+-- 項目マスタ（全コマンドが assets/master/ipa_nfr_items_ja.csv から毎回ロード。データファイルには保存されない）
 CREATE TABLE IF NOT EXISTS nfr_items (
     item_id         TEXT PRIMARY KEY NOT NULL,         -- IPA 4階層ID（例: A.2.1.1）
     category        TEXT NOT NULL,                     -- カテゴリ記号（A〜F）
@@ -157,18 +185,18 @@ feedback.status:
 
 ## データの確認方法
 
-正データはYAMLなのでエディタ・Git diffでそのまま確認できる。集計・横断確認にはサブコマンドを使う:
+正データはCUEのテキストなのでエディタ・Git diffでそのまま確認できる。集計・横断確認にはサブコマンドを使う:
 
 ```bash
 # 登録状況・指摘対応状況のサマリー
-python3 <スキルディレクトリ>/scripts/nfr_workflow.py status --data nfr.yaml
+python3 <スキルディレクトリ>/scripts/nfr_workflow.py status --data nfr.cue
 
 # 全項目の現在値一覧（未登録含む）
-python3 <スキルディレクトリ>/scripts/nfr_workflow.py hearing-sheet --data nfr.yaml --all
+python3 <スキルディレクトリ>/scripts/nfr_workflow.py hearing-sheet --data nfr.cue --all
 
 # 未対応の指摘一覧（JSON）
-python3 <スキルディレクトリ>/scripts/nfr_workflow.py list-feedback --data nfr.yaml --status open
+python3 <スキルディレクトリ>/scripts/nfr_workflow.py list-feedback --data nfr.cue --status open
 
-# 手編集後の制約検証
-python3 <スキルディレクトリ>/scripts/nfr_workflow.py validate --data nfr.yaml
+# 手編集後の制約検証（スキーマ複製が古い・ない場合は警告）
+python3 <スキルディレクトリ>/scripts/nfr_workflow.py validate --data nfr.cue
 ```
