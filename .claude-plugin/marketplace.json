@@ -57,15 +57,6 @@
       ]
     },
     {
-      "name": "jules-api",
-      "description": "【非推奨】Julesは2026-12-31にサービス終了するため、新規利用はtask-executingを使用してください。既存セッションの保守用です。Jules REST APIを使用してタスクを対話的に依頼・管理します。ベースブランチ指定、プラン承認ワークフロー、対話的フィードバック、Claudeとの協調作業に対応。環境変数JULES_API_KEYが必要です。",
-      "source": "./",
-      "strict": false,
-      "skills": [
-        "./utility/jules-api"
-      ]
-    },
-    {
       "name": "operations-design",
       "description": "運用設計コンサルタントとして、対象業界の最新トレンドを調査し、サービス仕様をヒアリングした上で、ITIL 4・SRE・DevOpsのベストプラクティスに基づいた運用設計書を作成します。推論を避け、不明点は必ず質問し、一貫性を保つよう客観的にレビューします。",
       "source": "./",

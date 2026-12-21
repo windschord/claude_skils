@@ -227,8 +227,8 @@ sdd-documentation（オーケストレーター）
 - **references/sdd_integration_ja.md** - SDDフェーズ別活用ガイド（設計／タスク計画／実装／レビュー／トラブルシューティング）
 - **assets/templates/impact_analysis_note_template_ja.md** - 影響範囲調査ノート（PR設計ノート・Issue本文に貼る）
 
-### utility/jules-api/（非推奨 → task-executing）
-> **非推奨**: Julesは2026-12-31にサービス終了（2026-11-11以降は読み取り専用）。新規のタスク実行には使用せず、`task-executing`（Agent tool）を使用する。既存Julesセッションの参照・完了処理（保守）のみ。後継のGoogle Antigravity（Remote Agents）は公開APIがなく第三者ツールからの利用が規約で認められないため、後継スキルは提供しない。
+### utility/jules-api/（非推奨 → task-executing、マーケットプレイス配布終了）
+> **非推奨**: Julesは2026-12-31にサービス終了（2026-11-11以降は読み取り専用）。`marketplace.json` からは取り下げ済みで、ファイルは既存セッションの保守用に残している。新規のタスク実行には使用せず、`task-executing`（Agent tool）を使用する。既存Julesセッションの参照・完了処理（保守）のみ。後継のGoogle Antigravity（Remote Agents）は公開APIがなく第三者ツールからの利用が規約で認められないため、後継スキルは提供しない。
 
 - **SKILL.md** - Jules API統合スキル（スクリプト経由のタスク管理、ベースブランチ指定、プラン承認、Claude協調、1Password連携）
 - **references/api_reference_ja.md** - Jules REST APIリファレンス（エンドポイント、認証、リソース定義）

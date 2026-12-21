@@ -53,7 +53,7 @@ python3 scripts/package-skills.py   # dist/skills/<スキル名>.zip を生成
 | **SaaS仕様** | saas-spec-document | SaaSサービス仕様書作成（経済産業省ガイドライン準拠） |
 | **プロジェクト管理** | project-phase-risk-audit | マルチベンダー移行プロジェクトの潜在リスク監査（PMO視点、フェーズ別4視点フレームワーク） |
 | **オーケストレーション** | orchestrating-agents | 3階層エージェント構造による自律的タスク完遂基盤 |
-| **ユーティリティ** | ~~jules-api~~ | **非推奨**（Julesは2026-12-31にサービス終了）→ task-executing（既存セッションの保守のみ） |
+| **ユーティリティ** | ~~jules-api~~ | **非推奨・マーケットプレイスでの配布終了**（Julesは2026-12-31にサービス終了）→ task-executing（ファイルは既存セッションの保守用に残置） |
 | | things-url | Things 3とのタスク双方向共有 |
 | | graphify-codebase | Graphifyによるコードベースのナレッジグラフ化と、SDD各フェーズでの影響範囲・依存関係調査（任意の補助ツール） |
 
@@ -197,7 +197,7 @@ claude_skils/
     │   ├── SKILL.md
     │   ├── assets/templates/
     │   └── references/
-    ├── jules-api/                     # Jules API統合スキル（非推奨）
+    ├── jules-api/                     # Jules API統合スキル（非推奨・配布終了）
     │   ├── SKILL.md
     │   ├── references/
     │   └── scripts/                   # jules.sh（API統合コマンド）

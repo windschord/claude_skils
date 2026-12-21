@@ -368,9 +368,11 @@ Webサービス/SaaS、EC/マーケットプレイス、金融サービス、メ
 
 ---
 
-### jules-api（非推奨）
+### jules-api（非推奨・配布終了）
 
 > **⚠️ 非推奨**: Jules は 2026-12-31 にサービスを終了します（2026-11-11 以降は読み取り専用）。新規のタスク実行には使用せず、`task-executing`（Agent tool / `isolation: worktree`）を使用してください。本スキルは、既存の Jules セッション・PR の参照や完了処理にのみ使用します。
+>
+> **マーケットプレイスでの配布を終了しました**: `jules-api` プラグインは `.claude-plugin/marketplace.json` から取り下げたため、新たにインストールすることはできません。インストール済みの場合は `/plugin` のメニューから `jules-api` を削除してください。既存の Jules セッションを保守する必要がある場合は、リポジトリの `utility/jules-api/` を直接参照してください。
 
 Jules REST APIを使用して、SDDタスクをGoogleの非同期コーディングエージェントJulesに依頼・管理するスキルです（保守のみ）。
 
