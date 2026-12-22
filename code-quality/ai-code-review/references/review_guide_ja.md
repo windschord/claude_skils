@@ -389,7 +389,7 @@ gh api graphql -f query='{ securityVulnerabilities(first: 5, ecosystem: NPM, pac
 
 変更されたシンボルの呼び出し元・依存先のうち、**差分に含まれていないもの**が変更の影響を受けないかを確かめる。最初に `command -v graphify` を実行する。**入っていれば必ず使う。** 無ければ Grep/Read だけで確かめる（導入は勧めず、作業も止めない）。
 
-1. PRの版のコードでグラフを作る。手元のブランチを変えないよう、一時的な worktree を使う。ローカルだけで動き、APIキーは要らない。PRの版がすでに手元にチェックアウトされていれば、worktree を作らずリポジトリのルートで実行する。
+1. PRの版のコードでグラフを作る。手元のブランチを変えないよう、一時的な worktree を使う。ローカルだけで動き、APIキーは要らない。PRの版がすでに手元にチェックアウトされていれば、worktree を作らずリポジトリのルートで実行する。同じフォルダが前回から残っていれば、先に手順5で消す。
 
    ```bash
    # 生成物をコミットしないよう、手元の除外設定に入れる（.gitignore に既にあれば何もしない）
@@ -398,12 +398,16 @@ gh api graphql -f query='{ securityVulnerabilities(first: 5, ecosystem: NPM, pac
    (cd "/tmp/graphify-pr-<PR番号>" && graphify update .)
    # 変更されたシンボルごとに実行する
    (cd "/tmp/graphify-pr-<PR番号>" && graphify affected "<変更されたシンボル>" --depth 2)
-   # 確認が終わったら消す
-   git worktree remove --force "/tmp/graphify-pr-<PR番号>"
    ```
 
-2. 結果は候補として扱い、実コードを読んで問題を確かめられた場合だけ指摘にする。`INFERRED` エッジだけに基づく内容は、指摘ではなく「確認事項」として区別する。グラフに出ない呼び出しもあるため、シンボル名の Grep も併用する。
-3. コマンドの失敗や該当なしのときは、Grep/Read に切り替える。
+2. Read と Grep は、作った worktree（`/tmp/graphify-pr-<PR番号>`）の中で行う。結果は候補として扱い、実コードを読んで問題を確かめられた場合だけ指摘にする。`INFERRED` エッジだけに基づく内容は、指摘ではなく「確認事項」として区別する。グラフに出ない呼び出しもあるため、シンボル名の Grep も併用する。
+3. 候補が複数出たとき（終了コード3）は、候補のファイルパスを付けて再実行する。`ambiguous` の警告が出たら、選ばれたノードが意図したものか確かめる（関数は `name()` の形で登録される）。
+4. 該当なし（終了コード4）やその他の失敗のときは、Grep/Read に切り替える。
+5. 確かめ終わったら、作った worktree を消す。
+
+   ```bash
+   git worktree remove --force "/tmp/graphify-pr-<PR番号>"
+   ```
 
 graphify の導入、`graphify claude install`、`graphify hook install`、外部送信のある解析（`--code-only` なしの `graphify extract`）は、ユーザーの承認なしに実行しない。コマンドの詳細は `graphify-codebase` スキルにある（入っている場合）。
 

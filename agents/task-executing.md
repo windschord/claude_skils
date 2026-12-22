@@ -105,6 +105,8 @@ requirement-management  →  task-planning        →  task-executing
    graphify update .
    ```
 
+   コードを削除した後に更新が失敗する、または消したシンボルが結果に残るときは、`graphify update . --force` でやり直す。
+
 2. 場面に合うコマンドで候補を出す。
 
    | 場面 | コマンド |
@@ -114,7 +116,8 @@ requirement-management  →  task-planning        →  task-executing
    | 逆順レビューで、差分の外にある呼び出し元を確かめる | `graphify affected "<変更したシンボル>" --depth 2` |
 
 3. 候補は Read で実コードを確かめ、確かめたものだけを使う。グラフに出ない呼び出し（動的な呼び出し、設定ファイル経由、未対応の言語）もあるため、シンボル名の Grep も併用する。
-4. コマンドの失敗や該当なしのときは、Grep/Read に切り替える。
+4. 候補が複数出たとき（終了コード3）は、候補のファイルパスを付けて再実行する。`ambiguous` の警告が出たら、選ばれたノードが意図したものか確かめる（関数は `name()` の形で登録される）。
+5. 該当なし（終了コード4）やその他の失敗のときは、Grep/Read に切り替える。
 
 並列実行時は、各 worktree で `graphify update .` を実行し、`graphify-out/` を共有しない。
 

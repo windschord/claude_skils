@@ -329,19 +329,22 @@ docs/sdd/tasks/ → docs/sdd/design/ → docs/sdd/requirements/
    graphify update .
    ```
 
+   コードを削除した後に更新が失敗する、または消したシンボルが結果に残るときは、`graphify update . --force` でやり直す。
+
 2. 場面に合うコマンドで候補を出す。
 
    | フェーズ | 使いどころ | 主なコマンド |
    |---------|-----------|-------------|
-   | 要求管理 | 既存コードから要求を起こす。変更・廃止で影響するコードを調べる | `graphify god-nodes` / `explain` / `affected` |
-   | タスク計画 | 変更対象ファイルの候補と波及先を調べる。並列タスクの重なりを見つける | `graphify query` / `affected` |
-   | 設計（実装時、PR本文に記載） | 既存の構造と波及範囲を調べ、設計ノートの「影響範囲」に書く | `graphify query` / `explain` / `affected` |
-   | 実装 | 読む範囲を絞り、テストの漏れを見つける | `graphify query` / `affected` |
-   | 逆順レビュー | 変更したシンボルの、差分の外にある呼び出し元を調べる | `graphify affected` |
-   | トラブル調査 | 入口からエラー箇所までの経路と、修正の波及範囲を調べる | `graphify path` / `affected` |
+   | 要求管理 | 既存コードから要求を起こす。変更・廃止で影響するコードを調べる | `graphify god-nodes --top 10` / `graphify explain "<部品>"` / `graphify affected "<関数>" --depth 2` |
+   | タスク計画 | 変更対象ファイルの候補と波及先を調べる。並列タスクの重なりを見つける | `graphify query "<タスクの主題>"` / `graphify affected "<変更するシンボル>" --depth 2` |
+   | 設計（実装時、PR本文に記載） | 既存の構造と波及範囲を調べ、設計ノートの「影響範囲」に書く | `graphify query "<要求の主題>"` / `graphify affected "<変更するシンボル>" --depth 2` |
+   | 実装 | 読む範囲を絞り、テストの漏れを見つける | `graphify query "<タスクの主題>"` / `graphify affected "<変更したシンボル>" --depth 2` |
+   | 逆順レビュー | 変更したシンボルの、差分の外にある呼び出し元を調べる | `graphify affected "<変更したシンボル>" --depth 2` |
+   | トラブル調査 | 入口からエラー箇所までの経路と、修正の波及範囲を調べる | `graphify path "<入口>" "<エラー箇所>"` / `graphify affected "<修正するシンボル>" --depth 2` |
 
 3. 候補は Read で実コードを確かめ、確かめたものだけを使う。グラフに出ない呼び出し（動的な呼び出し、設定ファイル経由、未対応の言語）もあるため、シンボル名の Grep も併用する。
-4. コマンドの失敗や該当なしのときは、Grep/Read に切り替える。
+4. 候補が複数出たとき（終了コード3）は、候補のファイルパスを付けて再実行する。`ambiguous` の警告が出たら、選ばれたノードが意図したものか確かめる（関数は `name()` の形で登録される）。
+5. 該当なし（終了コード4）やその他の失敗のときは、Grep/Read に切り替える。
 
 並列処理では、worktree で実装するサブエージェントは各 worktree で `graphify update .` を実行し、`graphify-out/` を共有しない。読み取り専用の調査では、親が一度だけ更新してからサブエージェントを起動する（同じグラフへの同時書き込みを避けるため）。
 

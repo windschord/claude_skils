@@ -24,7 +24,7 @@ metadata:
 | 要求管理（requirement-management） | 既存コードからの要求の洗い出し、要求の変更・廃止で影響するコードの確認 | `god-nodes` / `explain` / `query` / `affected` |
 | 設計（PR本文の設計ノート） | 既存構造の把握、変更の影響範囲の洗い出し | `query` / `explain` / `god-nodes` / `affected` |
 | 逆順レビュー・コードレビュー | 変更シンボルの呼び出し元・依存先の確認、見落とし検出 | `affected` / `path` / `explain` |
-| 実装（task-executing） | 触るべきファイルの絞り込み、実装後のグラフ更新 | `query` / `explain` / `update` |
+| 実装（task-executing） | 触るべきファイルの絞り込み、テスト範囲の漏れの確認 | `query` / `explain` / `affected` |
 | トラブルシューティング | エラー箇所とエントリポイントの経路特定、波及範囲の確認 | `path` / `affected` / `explain` |
 | タスク計画 | Issue本文の「変更対象ファイル候補」の根拠 | `query` / `affected` |
 

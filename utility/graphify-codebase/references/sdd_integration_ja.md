@@ -41,8 +41,8 @@ SDDの各スキルから Graphify を呼び出す際の共通ルールと、フ�
 
 1. 対象要求（REQ-ID）の要求文からキーワードを抽出する
 2. `query` / `explain` で関連コードの候補を出し、Read で確認する
-3. `affected` で影響範囲を出し、`assets/templates/impact_analysis_note_template_ja.md` に整理する
-4. PR設計ノートの「実装上のトレードオフ」付近に「影響範囲」として貼る
+3. `affected` で影響範囲を出し、実コードで確かめる
+4. PR設計ノートの「影響範囲」の表に書く。エッジの種別や調査条件まで残したいときだけ、`assets/templates/impact_analysis_note_template_ja.md` の形で添える
 
 要求間の影響分析は従来どおり `reqctl.py impact` を使う（Graphifyは要求ではなくコードの依存関係を扱う）。
 
@@ -61,13 +61,14 @@ Issue本文の「変更対象ファイル」の根拠を補強する。
 |-----------|------|
 | 着手前 | `graphify query` / `explain` で触るファイルを絞り、Read は絞った範囲に限定する |
 | 実装中 | 変更対象シンボルに対して `affected` を実行し、テストすべき範囲を確認する |
-| 完了後 | `graphify update .` でグラフを更新する（次タスクで古いグラフを参照しないため） |
 
 並列実行（Agent tool + worktree）では、**各worktreeで独立にグラフを更新する**。`graphify-out/` を worktree 間で共有しない。
 
 ## 4. レビュー（逆順レビュー・ai-code-review・self-review）
 
 差分の「見えている範囲」だけでなく、**差分の外にある影響先**を確認するために使う。
+
+PRのレビューでは、手元のブランチではなくPRの版のコードでグラフを作る（一時的な worktree を使う。手順は ai-code-review の `review_guide_ja.md`）。
 
 1. 差分から変更されたシンボル（関数・クラス・設定キー）を抽出する
 2. 各シンボルに `graphify affected "<シンボル>"` を実行する

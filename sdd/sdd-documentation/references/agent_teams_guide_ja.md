@@ -192,6 +192,12 @@ SDDフェーズ          並列処理          条件・トリガー            
     - タスクファイルのTDD手順に従う
     - 受入基準をすべて満たす
     - テストを実装し、すべて通過させる
+    - 既存コードの調査では、最初に `command -v graphify` を実行する。入っていれば必ず使い、無ければ Grep/Read で調べる
+      1. この worktree のルートで次を実行する
+         git check-ignore -q graphify-out/ || echo 'graphify-out/' >> "$(git rev-parse --git-path info/exclude)"
+         graphify update .
+      2. `graphify query "<タスクの主題>"` で触るファイルを、`graphify affected "<変更したシンボル>" --depth 2` で波及先とテストの漏れを調べる
+      3. 結果は実コードで確かめてから使う。`graphify-out/` はコミットしない
     - 完了後にコミットを作成（メッセージ: feat(auth): implement login endpoint [TASK-001]）
 
 【Agent tool 呼び出し2】
@@ -329,7 +335,7 @@ SDDフェーズ          並列処理          条件・トリガー            
 
     調査対象ファイル: src/state/, src/hooks/
     調査手順:
-    1. 関連コードを読み取り
+    1. 関連コードを読み取り（親が graphify のグラフを用意していれば `graphify explain` / `path` で候補を絞る。`graphify update` は実行しない）
     2. データフローを追跡
     3. 問題の有無を判定
     4. 証拠（該当コード箇所）を収集
