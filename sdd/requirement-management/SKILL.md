@@ -2,7 +2,7 @@
 name: requirement-management
 description: 要求・ユーザーストーリー・理由・用語・要求間の関係をYAMLレジストリで管理し、追加・変更・廃止のたびに要求間の整合性と矛盾を機械的に検証する。要求の追加/変更/削除、矛盾チェック、トレーサビリティ確認、ユーザーストーリーと受入条件の管理、要求と実装のずれを検出する品質ゲート（CI）・PR/Issueテンプレート・ブランチ戦略・リリースバージョン管理の導入が必要な場合に使用する。設計は実装時にPR本文・GitHubコメントに書くだけで永続化しない運用を前提とする。requirements-defining / software-designing / sdd-document-management の移行先。Do NOT use for 設計書の作成・永続化（設計はPRに書く）。
 metadata:
-  version: "1.1.0"
+  version: "1.2.0"
 ---
 
 # 要求管理スキル
@@ -63,6 +63,7 @@ python3 scripts/reqctl.py stats                        # 件数サマリ
 python3 scripts/reqctl.py trace                        # コード・テストの要求ID参照を突合（対象は policy.trace_src / trace_tests。--src / --tests で上書き）
 python3 scripts/reqctl.py human-review [--check] [--allow-unconfirmed]  # 人の判断が要る箇所の一覧（--checkで未確認・確認者なし・期限切れ・日付不正・要再確認・確認者不正をexit 1。--allow-unconfirmed は未確認だけ通す（夜間検査用））
 python3 scripts/reqctl.py digest REQ-0001              # 実機・手動確認の承認時に verified_digest へ書く、確認対象の指紋
+python3 scripts/reqctl.py release-freeze --base <dir>  # 止まっているリリースの版（<dir> はその版のレジストリ）から、人が確認する要求の確認対象が変わっていないか
 python3 scripts/reqctl.py version                      # このスクリプトの版（スキルの metadata.version と比べて差し替えを判断）
 ```
 
