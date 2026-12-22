@@ -2,7 +2,7 @@
 name: self-review
 description: ローカルの変更差分（git diff）を3つのサブエージェントで並列レビューし、結果を統合して修正を適用する。PR作成前やタスク完了前のローカル品質チェックに使用する。ai-code-reviewと同一の6観点・重大度基準を適用する。
 metadata:
-  version: "2.0.0"
+  version: "2.1.0"
 ---
 
 # セルフレビュースキル
@@ -156,6 +156,23 @@ git diff ${BASE}...HEAD
 | 低 | テスト | テストコード（セキュリティテストは優先度高） |
 | 低 | ドキュメント | README、コメント更新 |
 
+### 差分の外にある影響先の確認（graphify）
+
+変更したシンボルの呼び出し元・依存先のうち、差分に含まれていないものを洗い出し、サブエージェントに渡す。最初に `command -v graphify` を実行する。**入っていれば必ず使う。** 無ければ、シンボル名の Grep で呼び出し元を洗い出す（導入は勧めず、作業も止めない）。
+
+```bash
+# 生成物をコミットしないよう、手元の除外設定に入れる（.gitignore に既にあれば何もしない）
+git check-ignore -q graphify-out/ || echo 'graphify-out/' >> "$(git rev-parse --git-path info/exclude)"
+graphify update .                                       # リポジトリのルートで実行。ローカルだけで動き、APIキーは要らない
+graphify affected "<変更したシンボル>" --depth 2          # 変更したシンボルごとに実行
+```
+
+- メインが一度だけ実行し、サブエージェントには結果だけを渡す（同じグラフへの同時書き込みを避けるため）
+- 結果は候補として扱い、実コードで確かめられたものだけを指摘にする。グラフに出ない呼び出しもあるため、Grep も併用する
+- コマンドの失敗や該当なしのときは、Grep/Read に切り替える
+
+graphify の導入、`graphify claude install`、`graphify hook install`、外部送信のある解析（`--code-only` なしの `graphify extract`）は、ユーザーの承認なしに実行しない。コマンドの詳細は `graphify-codebase` スキルにある（入っている場合）。
+
 ## ステップ2: サブエージェント並列起動
 
 **3つのサブエージェントをAgent toolで同時に起動する。**
@@ -167,6 +184,7 @@ git diff ${BASE}...HEAD
 3. レビュー基準の参照先（`ai-code-review/references/review_guide_ja.md`の該当セクション）
 4. **出力フォーマットの指定**（後述のJSON形式）
 5. 観点5（変更説明の適切性）はローカル用読み替えルール
+6. 差分の外にある影響先の候補（ステップ1で洗い出したもの。無ければ「なし」）
 
 **サブエージェントへのプロンプトテンプレート**: [references/self_review_guide_ja.md](references/self_review_guide_ja.md)
 
@@ -333,8 +351,6 @@ critical/warningの修正適用後、修正箇所を再読み込みしてリグ�
     +-- セルフレビュー（self-review）: コード品質
           3エージェント並列レビュー → 修正 → PR作成
 ```
-
-Graphifyが導入済みの場合、サブエージェントへ渡す前に変更シンボルへ `graphify affected` を実行し、差分外の影響先候補をプロンプトに含めてよい（任意。`utility/graphify-codebase/SKILL.md`）。候補は実コードで確認できたもののみ指摘にする。
 
 SDDプロジェクトの場合、エージェントCの「ドキュメント乖離」観点でSDD文書（requirements/、design/、tasks/）との整合も確認する。逆順レビュー実施済みの場合はその結果をプロンプトに含め、重複指摘を避ける。
 

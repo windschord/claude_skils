@@ -1,26 +1,27 @@
 ---
 name: graphify-codebase
-description: Graphify（コードベースをナレッジグラフ化するCLI）を導入・更新・照会し、SDDの設計・レビュー・実装・トラブルシューティングで影響範囲や依存関係の調査に使う。既存コードの構造把握、変更の波及範囲の特定、2要素間の経路追跡が必要な場合に使用する。Graphifyは任意の補助ツールであり、未導入でも既存の調査手順にフォールバックする。Do NOT use for 要求の整合性検証（requirement-managementのreqctl.pyを使用すること）。
+description: Graphify（コードベースをナレッジグラフ化するCLI）を導入・更新・照会し、SDDの要求管理・タスク計画・設計・実装・レビュー・トラブルシューティングで影響範囲や依存関係の調査に使う。既存コードの構造把握、変更の波及範囲の特定、2要素間の経路追跡が必要な場合に使用する。Graphifyが入っていれば必ず使い、無い環境では従来の調査手順（Grep/Read）で進める。Do NOT use for 要求の整合性検証（requirement-managementのreqctl.pyを使用すること）。
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
 ---
 
 # Graphify コードベース調査スキル
 
-[Graphify](https://github.com/Graphify-Labs/graphify) でコードベースをナレッジグラフ化し、SDDの各フェーズ（設計・レビュー・実装・トラブルシューティング）で「どこを読むべきか」「何に波及するか」を、ファイルを総当たりで読まずに特定するためのスキルです。
+[Graphify](https://github.com/Graphify-Labs/graphify) でコードベースをナレッジグラフ化し、SDDの各フェーズ（要求管理・タスク計画・設計・実装・レビュー・トラブルシューティング）で「どこを読むべきか」「何に波及するか」を、ファイルを総当たりで読まずに特定するためのスキルです。
 
 ## 重要な原則
 
-1. **Graphifyは任意の補助ツール**: 未導入・生成失敗・グラフが古い場合は、従来どおり Grep/Glob/Read で調査する。Graphifyが無いことで作業を止めない
+1. **入っていれば必ず使い、無ければ従来の調査で進める**: 既存コードの調査では、最初に `command -v graphify` で確かめる。未導入や生成・更新の失敗のときは Grep/Glob/Read で調査し、Graphifyが無いことで作業を止めない
 2. **グラフは仮説、コードが正**: `INFERRED`（推論）エッジは裏付けではなく調査の手がかり。設計判断・指摘・修正の根拠にする前に、必ず該当コードを読んで確認する
 3. **導入はユーザー承認のうえで行う**: `graphify claude install` は CLAUDE.md の書き換えとフック（PreToolUse）を追加する。承認なしに実行しない
-4. **生成物はコミットしない**: `graphify-out/` は派生物。`.gitignore` と `.claudeignore` に追加する（書き込みでプロンプトキャッシュが無効化されるのを防ぐ）
+4. **生成物はコミットしない**: `graphify-out/` は派生物。調査のついでに `.gitignore` を書き換えると作業中のPRに無関係な差分が混ざるため、手元の除外設定（`.git/info/exclude`）に入れる。`.gitignore` と `.claudeignore` への追加（後者は書き込みでプロンプトキャッシュが無効化されるのを防ぐ）は、Graphifyの導入としてユーザーが望んだときに行う
 5. **外部送信の範囲を意識する**: コード（AST解析）はローカルで処理されるが、ドキュメント・画像等の意味的解析は設定したモデル／APIキー経由で外部に送られる。機密リポジトリでは `--code-only` を既定にする
 
 ## このスキルを使用する場面
 
 | SDDフェーズ | 使いどころ | 主なコマンド |
 |------------|-----------|-------------|
+| 要求管理（requirement-management） | 既存コードからの要求の洗い出し、要求の変更・廃止で影響するコードの確認 | `god-nodes` / `explain` / `query` / `affected` |
 | 設計（PR本文の設計ノート） | 既存構造の把握、変更の影響範囲の洗い出し | `query` / `explain` / `god-nodes` / `affected` |
 | 逆順レビュー・コードレビュー | 変更シンボルの呼び出し元・依存先の確認、見落とし検出 | `affected` / `path` / `explain` |
 | 実装（task-executing） | 触るべきファイルの絞り込み、実装後のグラフ更新 | `query` / `explain` / `update` |
@@ -42,7 +43,8 @@ ls graphify-out/graph.json   # グラフが生成済みか
 |------|------|
 | 導入済み・グラフあり | ステップ3（更新）へ |
 | 導入済み・グラフなし | ステップ2（生成）へ |
-| 未導入 | ユーザーに導入可否を確認。拒否・不可なら**従来の調査にフォールバック**して終了 |
+| 未導入（ほかの作業の途中で調べるとき） | 導入の可否は聞かず、**従来の調査にフォールバック**して終了 |
+| 未導入（ユーザーがGraphifyの導入や利用を求めたとき） | 導入するものを示して承認を得てから、ステップ2へ。承認がなければ従来の調査で進める |
 
 ### ステップ2: 導入とグラフ生成（初回のみ）
 
@@ -57,8 +59,14 @@ graphify update .
 - `graphify update .` は `extract` を先に実行しなくても動く。tree-sitter によるコード解析に加えて、Markdown の見出し構造とリンク参照もローカルで取り込む。`graph.json` / `GRAPH_REPORT.md` / `graph.html` が `graphify-out/` に出力される
 - コードだけを対象にしたい場合は `graphify extract . --code-only` を使う。Markdown などは対象外になり、`graph.json` だけが出力される。レポートと HTML が必要なら続けて `graphify cluster-only . --no-label` を実行する
 - 文書の意味的な関係（概念間のつながり）まで抽出する場合は、`--code-only` なしの `graphify extract .` が必要になる。APIキーが要り、文書の内容が外部に送られるため、承認を得てから実行する
-- 生成後、`.gitignore` と `.claudeignore` に `graphify-out/` を追記する（既に無いか確認してから）
-- 大規模リポジトリで時間がかかる場合は対象ディレクトリを絞る（`graphify extract <サブディレクトリ>`）
+- 生成の前に、`graphify-out/` を手元の除外設定に入れる（`.gitignore` に既にあれば何もしない）
+
+  ```bash
+  git check-ignore -q graphify-out/ || echo 'graphify-out/' >> "$(git rev-parse --git-path info/exclude)"
+  ```
+
+- チームで使い続けるなら、ユーザーの了承を得て `.gitignore` と `.claudeignore` にも `graphify-out/` を追記する
+- 大規模リポジトリで時間がかかる場合は対象ディレクトリを絞る（`graphify update <サブディレクトリ>`。出力先は `<サブディレクトリ>/graphify-out/` になるため、照会で `--graph <サブディレクトリ>/graphify-out/graph.json` を指定する）
 
 ### ステップ3: グラフの更新
 

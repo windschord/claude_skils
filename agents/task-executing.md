@@ -4,7 +4,7 @@ description: docs/sdd/tasks/に記載されたタスクを実行し、コード�
 tools: Read, Write, Edit, Bash, Grep, Glob
 model: sonnet
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
 ---
 
 # タスク実行エージェント
@@ -93,13 +93,32 @@ requirement-management  →  task-planning        →  task-executing
 
 **チーム作成プロンプト例**: [sdd/sdd-documentation/references/agent_teams_guide_ja.md](sdd/sdd-documentation/references/agent_teams_guide_ja.md)
 
-### Graphify連携（任意）
+### コードベースの調べ方（graphify）
 
-Graphifyが導入済みで `graphify-out/graph.json` がある場合に限り、次の用途で使える（`utility/graphify-codebase/SKILL.md`）。未導入なら従来どおり Grep/Read で進める。
+既存コードを調べるときは、最初に `command -v graphify` を実行する。**入っていれば必ず使う。** 無ければ Grep/Read だけで調べる（導入は勧めず、作業も止めない）。
 
-- 着手前: `graphify query` / `explain` で触るファイルを絞り、読み込む範囲を限定する（結果は実コードで確認してから採用する）
-- 実装中: 変更シンボルに `graphify affected` を実行し、テスト範囲の漏れを確認する
-- 完了後: `graphify update .` でグラフを更新する（並列実行時は各worktreeで独立に更新し、`graphify-out/` を共有しない）
+1. リポジトリのルートでグラフを最新にする。ローカルだけで動き、APIキーは要らない。グラフが無ければ生成し、あれば差分だけ更新する。
+
+   ```bash
+   # 生成物をコミットしないよう、手元の除外設定に入れる（.gitignore に既にあれば何もしない）
+   git check-ignore -q graphify-out/ || echo 'graphify-out/' >> "$(git rev-parse --git-path info/exclude)"
+   graphify update .
+   ```
+
+2. 場面に合うコマンドで候補を出す。
+
+   | 場面 | コマンド |
+   |------|---------|
+   | 着手前に、触るファイルを絞る | `graphify query "<タスクの主題>"` / `graphify explain "<部品>"` |
+   | 変更したシンボルの波及先から、テストの漏れを見つける | `graphify affected "<変更したシンボル>" --depth 2` |
+   | 逆順レビューで、差分の外にある呼び出し元を確かめる | `graphify affected "<変更したシンボル>" --depth 2` |
+
+3. 候補は Read で実コードを確かめ、確かめたものだけを使う。グラフに出ない呼び出し（動的な呼び出し、設定ファイル経由、未対応の言語）もあるため、シンボル名の Grep も併用する。
+4. コマンドの失敗や該当なしのときは、Grep/Read に切り替える。
+
+並列実行時は、各 worktree で `graphify update .` を実行し、`graphify-out/` を共有しない。
+
+graphify の導入、`graphify claude install`、`graphify hook install`、外部送信のある解析（`--code-only` なしの `graphify extract`）は、ユーザーの承認なしに実行しない。コマンドの詳細は `graphify-codebase` スキルにある（入っている場合）。
 
 ### 単一セッション順次実行フロー
 
@@ -108,7 +127,7 @@ Graphifyが導入済みで `graphify-out/graph.json` がある場合に限り、
    ↓
 5. ステータスをIN_PROGRESSに更新・コミット
    ↓
-6. 実装
+6. 実装（着手前に「コードベースの調べ方」で触るファイルと波及先を調べる）
    ↓
 7. 受入基準の確認
    ↓

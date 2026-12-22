@@ -38,7 +38,7 @@ except ImportError:  # pragma: no cover
 # 定数
 # --------------------------------------------------------------------------
 
-REQCTL_VERSION = "1.2.0"  # スキルの requirement-management の版と揃える
+REQCTL_VERSION = "1.3.0"  # スキルの requirement-management の版と揃える
 
 REQ_ID_RE = re.compile(r"^REQ-\d{3,}$")
 US_ID_RE = re.compile(r"^US-\d{3,}$")

@@ -10,6 +10,7 @@
 - [観点4: ライブラリ選定の妥当性](#観点4-ライブラリ選定の妥当性)
 - [観点5: PR説明の適切性](#観点5-pr説明の適切性)
 - [観点6: 既知脆弱性の検出](#観点6-既知脆弱性の検出)
+- [差分の外にある影響先の確認（graphify）](#差分の外にある影響先の確認graphify)
 - [根拠の裏取り（必須）](#根拠の裏取り必須)
 - [レビューの進め方](#レビューの進め方)
 - [gh CLIでの情報収集コマンド集](#gh-cliでの情報収集コマンド集)
@@ -383,6 +384,28 @@ gh api graphql -f query='{ securityVulnerabilities(first: 5, ecosystem: NPM, pac
 | suggestion | CVSS スコア 4.0〜6.9（Medium）の脆弱性。影響範囲が限定的 |
 | suggestion | 脆弱性が報告されているがプロジェクトの利用形態では影響を受けない可能性が高い |
 | nitpick | CVSS スコア 0.1〜3.9（Low）の脆弱性。実質的なリスクが極めて低い |
+
+## 差分の外にある影響先の確認（graphify）
+
+変更されたシンボルの呼び出し元・依存先のうち、**差分に含まれていないもの**が変更の影響を受けないかを確かめる。最初に `command -v graphify` を実行する。**入っていれば必ず使う。** 無ければ Grep/Read だけで確かめる（導入は勧めず、作業も止めない）。
+
+1. PRの版のコードでグラフを作る。手元のブランチを変えないよう、一時的な worktree を使う。ローカルだけで動き、APIキーは要らない。PRの版がすでに手元にチェックアウトされていれば、worktree を作らずリポジトリのルートで実行する。
+
+   ```bash
+   # 生成物をコミットしないよう、手元の除外設定に入れる（.gitignore に既にあれば何もしない）
+   git check-ignore -q graphify-out/ || echo 'graphify-out/' >> "$(git rev-parse --git-path info/exclude)"
+   git fetch origin "pull/<PR番号>/head" && git worktree add --detach "/tmp/graphify-pr-<PR番号>" FETCH_HEAD
+   (cd "/tmp/graphify-pr-<PR番号>" && graphify update .)
+   # 変更されたシンボルごとに実行する
+   (cd "/tmp/graphify-pr-<PR番号>" && graphify affected "<変更されたシンボル>" --depth 2)
+   # 確認が終わったら消す
+   git worktree remove --force "/tmp/graphify-pr-<PR番号>"
+   ```
+
+2. 結果は候補として扱い、実コードを読んで問題を確かめられた場合だけ指摘にする。`INFERRED` エッジだけに基づく内容は、指摘ではなく「確認事項」として区別する。グラフに出ない呼び出しもあるため、シンボル名の Grep も併用する。
+3. コマンドの失敗や該当なしのときは、Grep/Read に切り替える。
+
+graphify の導入、`graphify claude install`、`graphify hook install`、外部送信のある解析（`--code-only` なしの `graphify extract`）は、ユーザーの承認なしに実行しない。コマンドの詳細は `graphify-codebase` スキルにある（入っている場合）。
 
 ## 根拠の裏取り（必須）
 

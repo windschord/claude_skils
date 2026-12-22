@@ -21,7 +21,8 @@
         "./sdd/task-planning",
         "./sdd/task-executing",
         "./sdd/sdd-troubleshooting",
-        "./sdd/sdd-document-management"
+        "./sdd/sdd-document-management",
+        "./utility/graphify-codebase"
       ]
     },
     {

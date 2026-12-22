@@ -2,7 +2,7 @@
 name: sdd-documentation
 description: SDDワークフロー全体を統括するオーケストレーター。要求管理・タスク計画・実装・逆順レビューの一連のフローを管理する。複数フェーズにまたがるワークフロー管理、エラー・バグの体系的な分析と修正に使用する。要求は requirement-management、設計はPR本文が既定の記録先であり、requirements-defining と software-designing は非推奨。Do NOT use for 個別フェーズのみの作業（requirement-management、task-planningを直接使用すること）。
 metadata:
-  version: "1.1.0"
+  version: "1.2.0"
 ---
 
 # SDD ドキュメンテーションスキル
@@ -190,6 +190,8 @@ docs/sdd/
 
 **重要: 各ステップ完了後に必ずユーザーに結果を報告し、承認を得てから次のステップに進むこと。**
 
+既存コードがあるプロジェクトでは、各ステップのコード調査を「コードベースの調べ方（graphify）」に従って行う。
+
 ```text
 1. 初期化 → docs/sdd/ディレクトリ構造を作成
       ↓ ★ ユーザーに報告 ★
@@ -249,7 +251,7 @@ docs/sdd/
       ↓
 1. 問題事象の確認（エラーメッセージ、再現手順、期待動作）
       ↓
-2. 根本原因の分析（コードを追跡して原因を特定）
+2. 根本原因の分析（コードを追跡して原因を特定。graphify が入っていれば必ず使う）
       ↓
 3. 仕様との照合（docs/sdd/requirements/, docs/sdd/design/）
       ↓
@@ -315,9 +317,35 @@ docs/sdd/tasks/ → docs/sdd/design/ → docs/sdd/requirements/
 
 **条件を満たす場合は積極的に使用する。** 判定基準・パターン・呼び出し例は [references/agent_teams_guide_ja.md](references/agent_teams_guide_ja.md) を参照。
 
-## Graphify連携（任意の調査補助）
+## コードベースの調べ方（graphify）
 
-設計（PR本文の設計ノート）・レビュー・実装・トラブルシューティングで既存コードの構造や変更の影響範囲を調べる際、Graphify（コードベースのナレッジグラフ）が導入済みなら `utility/graphify-codebase/SKILL.md` に従って `query` / `affected` / `path` を使える。未導入・グラフが古い場合は従来どおり Grep/Read で調査し、導入を強要しない。グラフの結果は仮説であり、採用前に必ず実コードで確認する。フェーズ別の手順は `utility/graphify-codebase/references/sdd_integration_ja.md` を参照。
+既存コードを調べるときは、最初に `command -v graphify` を実行する。**入っていれば必ず使う。** 無ければ Grep/Read だけで調べる（導入は勧めず、作業も止めない）。
+
+1. リポジトリのルートでグラフを最新にする。ローカルだけで動き、APIキーは要らない。グラフが無ければ生成し、あれば差分だけ更新する。
+
+   ```bash
+   # 生成物をコミットしないよう、手元の除外設定に入れる（.gitignore に既にあれば何もしない）
+   git check-ignore -q graphify-out/ || echo 'graphify-out/' >> "$(git rev-parse --git-path info/exclude)"
+   graphify update .
+   ```
+
+2. 場面に合うコマンドで候補を出す。
+
+   | フェーズ | 使いどころ | 主なコマンド |
+   |---------|-----------|-------------|
+   | 要求管理 | 既存コードから要求を起こす。変更・廃止で影響するコードを調べる | `graphify god-nodes` / `explain` / `affected` |
+   | タスク計画 | 変更対象ファイルの候補と波及先を調べる。並列タスクの重なりを見つける | `graphify query` / `affected` |
+   | 設計（実装時、PR本文に記載） | 既存の構造と波及範囲を調べ、設計ノートの「影響範囲」に書く | `graphify query` / `explain` / `affected` |
+   | 実装 | 読む範囲を絞り、テストの漏れを見つける | `graphify query` / `affected` |
+   | 逆順レビュー | 変更したシンボルの、差分の外にある呼び出し元を調べる | `graphify affected` |
+   | トラブル調査 | 入口からエラー箇所までの経路と、修正の波及範囲を調べる | `graphify path` / `affected` |
+
+3. 候補は Read で実コードを確かめ、確かめたものだけを使う。グラフに出ない呼び出し（動的な呼び出し、設定ファイル経由、未対応の言語）もあるため、シンボル名の Grep も併用する。
+4. コマンドの失敗や該当なしのときは、Grep/Read に切り替える。
+
+並列処理では、worktree で実装するサブエージェントは各 worktree で `graphify update .` を実行し、`graphify-out/` を共有しない。読み取り専用の調査では、親が一度だけ更新してからサブエージェントを起動する（同じグラフへの同時書き込みを避けるため）。
+
+graphify の導入、`graphify claude install`、`graphify hook install`、外部送信のある解析（`--code-only` なしの `graphify extract`）は、ユーザーの承認なしに実行しない。コマンドの詳細は `graphify-codebase` スキルにある（入っている場合）。
 
 ## タスク同期プロトコル
 
@@ -341,9 +369,9 @@ docs/sdd/tasks/のタスクとTodoWriteの同期ルール。詳細は [reference
 - トラブルシューティング: `sdd-troubleshooting/SKILL.md`
 - 移行手順: `requirement-management/references/migration_from_sdd_ja.md`
 
-調査補助（任意）:
+調査補助:
 
-- Graphify連携: `utility/graphify-codebase/SKILL.md`
+- コードベースの調査（graphify）: `graphify-codebase` スキル（入っている場合。無くても上の「コードベースの調べ方」で進められる）
 
 非推奨（既存 docs/sdd/ の保守時のみ）:
 

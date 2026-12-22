@@ -2,7 +2,7 @@
 name: requirement-management
 description: 要求・ユーザーストーリー・理由・用語・要求間の関係をYAMLレジストリで管理し、追加・変更・廃止のたびに要求間の整合性と矛盾を機械的に検証する。要求の追加/変更/削除、矛盾チェック、トレーサビリティ確認、ユーザーストーリーと受入条件の管理、要求と実装のずれを検出する品質ゲート（CI）・PR/Issueテンプレート・ブランチ戦略・リリースバージョン管理の導入が必要な場合に使用する。設計は実装時にPR本文・GitHubコメントに書くだけで永続化しない運用を前提とする。requirements-defining / software-designing / sdd-document-management の移行先。Do NOT use for 設計書の作成・永続化（設計はPRに書く）。
 metadata:
-  version: "1.2.0"
+  version: "1.3.0"
 ---
 
 # 要求管理スキル
@@ -71,6 +71,34 @@ python3 scripts/reqctl.py version                      # このスクリプト�
 
 `--dir` でレジストリの場所を変更できます（既定 `docs/requirements`）。
 
+## コードベースの調べ方（graphify）
+
+既存コードを調べるときは、最初に `command -v graphify` を実行する。**入っていれば必ず使う。** 無ければ Grep/Read だけで調べる（導入は勧めず、作業も止めない）。
+
+1. リポジトリのルートでグラフを最新にする。ローカルだけで動き、APIキーは要らない。グラフが無ければ生成し、あれば差分だけ更新する。
+
+   ```bash
+   # 生成物をコミットしないよう、手元の除外設定に入れる（.gitignore に既にあれば何もしない）
+   git check-ignore -q graphify-out/ || echo 'graphify-out/' >> "$(git rev-parse --git-path info/exclude)"
+   graphify update .
+   ```
+
+2. 場面に合うコマンドで候補を出す。
+
+   | 場面 | コマンド |
+   |------|---------|
+   | 既存コードから要求を起こす（既存リポジトリへの導入） | `graphify god-nodes --top 10` で主要な部品をつかみ、`graphify explain "<部品>"` で周辺を見る |
+   | 要求を追加する前に、近い動きがすでに実装されていないか調べる | `graphify query "<要求の主題>"` |
+   | 要求の変更・廃止で影響するコードを調べる | 要求IDの Grep で実装している関数を見つけ、`graphify affected "<関数>" --depth 2` |
+   | 実装時の設計で、触る箇所と波及範囲を調べる | `graphify query "<要求の主題>"` / `graphify affected "<変更するシンボル>" --depth 2` |
+
+3. 候補は Read で実コードを確かめ、確かめたものだけを使う。グラフに出ない呼び出し（動的な呼び出し、設定ファイル経由、未対応の言語）もあるため、シンボル名の Grep も併用する。
+4. コマンドの失敗や該当なしのときは、Grep/Read に切り替える。
+
+`reqctl.py impact` は要求どうしの影響を、graphify はコードの影響を扱う。要求の変更・廃止では両方を使う。graphify の結果を、要求の矛盾の検査や `trace` の代わりにはしない。
+
+graphify の導入、`graphify claude install`、`graphify hook install`、外部送信のある解析（`--code-only` なしの `graphify extract`）は、ユーザーの承認なしに実行しない。コマンドの詳細は `graphify-codebase` スキルにある（入っている場合）。
+
 ## ワークフロー
 
 > **読み込みの原則**: テンプレートとリファレンスは、使用する直前に必要なものを1つだけ読み込む。手順の冒頭で一括して読み込まない。
@@ -89,7 +117,8 @@ python3 scripts/reqctl.py version                      # このスクリプト�
 ```text
 ステップ 1/6: 情報分類（明示された情報／不明な情報を分ける）
 ステップ 2/6: 不明点をユーザーに質問（推測で埋めない）
-ステップ 3/6: 既存要求との衝突を先に調べる（同じ subject/key を持つ要求を impact で確認）
+ステップ 3/6: 既存要求との衝突を先に調べる（同じ subject/key を持つ要求を impact で確認）。
+              既存コードがあれば、近い動きがすでに実装されていないかも調べる（「コードベースの調べ方」）
 ステップ 4/6: next-id で採番し、要求とストーリーを正（CUEありは spec/requirements.cue、なしはYAML）に追記。CUEありは cue export で YAML を再生成。
               まだ実装していない要求は status: draft で登録する（active の要求は trace が実装・テストのIDを求めるため、
               実装前に active にすると以後のPRが段3で落ちる）。その要求を実装し終えるPRで active にする
@@ -102,7 +131,8 @@ python3 scripts/reqctl.py version                      # このスクリプト�
 ### 2. 要求の変更
 
 ```text
-ステップ 1/6: impact <ID> で影響範囲（被依存要求・ストーリー・テスト・同一subject）を取得
+ステップ 1/6: impact <ID> で影響範囲（被依存要求・ストーリー・テスト・同一subject）を取得。
+              実装済みの要求なら、影響するコードも調べる（「コードベースの調べ方」）
 ステップ 2/6: change_proposal_template_ja.md を読み込み、変更提案レポートを作成
 ステップ 3/6: ★ ユーザー承認 ★（必須ゲート）
 ステップ 4/6: 正（CUEありは spec/、なしはYAML）を変更し、rationale.why を更新（理由が変わったなら理由も書き換える）
@@ -117,7 +147,8 @@ python3 scripts/reqctl.py version                      # このスクリプト�
 行を消してはいけません。
 
 ```text
-ステップ 1/5: impact <ID> で、その要求に依存している要求とストーリーを特定
+ステップ 1/5: impact <ID> で、その要求に依存している要求とストーリーを特定。
+              実装済みの要求なら、影響するコードも調べる（「コードベースの調べ方」）
 ステップ 2/5: 依存元の扱いを決める（同時廃止／付け替え／置換）
 ステップ 3/5: ★ ユーザー承認 ★
 ステップ 4/5: 正（CUEありは spec/）で status を deprecated（単純廃止）または superseded（置換）にし、rationale.retired_why を記入。
@@ -128,7 +159,7 @@ python3 scripts/reqctl.py version                      # このスクリプト�
 ### 4. 実装時（設計はここで行いPRに書く）
 
 1. 実装対象の要求IDを確定する（`generated/traceability.md` から選ぶ）。
-2. 設計を検討する。**設計内容はレジストリに書かない。**
+2. 触る箇所と波及範囲を調べ（「コードベースの調べ方」）、設計を検討する。**設計内容はレジストリに書かない。**
 3. `assets/templates/pr_design_note_template_ja.md` を読み込み、PR本文に設計ノートを書く。
 4. 実装とテストを書き、テスト名を要求の `verification` に登録する（CUEありは `spec/` に書き、`cue export` で再生成する）。実装している関数と登録したテストの直前に、要求IDをコメントで書く。
 5. 要求を実装し終えたら、その要求を `draft` から `active` にする（`draft` のままだと `trace` も `human-review --check` も対象にせず、ゲートを素通りする）。
