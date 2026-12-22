@@ -10,6 +10,7 @@
   trace     コード・テスト内の要求ID参照を突合する（未実装の要求／存在しない要求への参照）
   human-review  人の判断が要る箇所（未確認の手動検証・期限切れ・要求欠落の疑い）を一覧化する
   digest    人が確認する検証手段ごとの確認対象の指紋（verified_digest に書く値）を出力する
+  release-freeze  止まっているリリースの版から、人が確認する要求の確認対象が変わっていないかを検査する
   version   このスクリプトの版を出力する（スキル側との版ずれの確認用）
 
 依存: PyYAML のみ（それ以外は標準ライブラリ）
@@ -37,7 +38,7 @@ except ImportError:  # pragma: no cover
 # 定数
 # --------------------------------------------------------------------------
 
-REQCTL_VERSION = "1.1.0"  # スキルの requirement-management の版と揃える
+REQCTL_VERSION = "1.2.0"  # スキルの requirement-management の版と揃える
 
 REQ_ID_RE = re.compile(r"^REQ-\d{3,}$")
 US_ID_RE = re.compile(r"^US-\d{3,}$")
@@ -1437,6 +1438,43 @@ def run_stats(reg: Registry) -> int:
     return 0
 
 
+
+def run_release_freeze(reg: Registry, base: Registry) -> int:
+    """止まっているリリースの版（base）と比べ、人が確認する要求の確認対象が変わっていないかを検査する.
+
+    タグはリリース用PRのマージコミットを指し、タグを作る直前の再判定は現在の main の確認記録で行う。
+    止まっているあいだに要求を変えて変えた後の内容だけを確認し直すと、タグの版は確認し直されないまま
+    再判定が通る。これを防ぐため、base で人の確認が要る要求は、確認対象（要求文・数値制約・事実主張・
+    禁止事項と検証手段の記述。verification_digest の対象）・状態を変えず、消さないことを求める。
+    確認記録（last_verified・verified_by・verified_digest）の更新と、要求の追加は止めない。
+    """
+    problems = []
+    for rid, br in sorted(base.requirements.items()):
+        b_rows = [v for v in (br.get("verification") or []) if isinstance(v, dict) and needs_human(v)]
+        if not b_rows:
+            continue
+        hr = reg.requirements.get(rid)
+        if hr is None:
+            problems.append((rid, "要求が消えています"))
+            continue
+        if hr.get("status") != br.get("status"):
+            problems.append((rid, f"状態が {br.get('status')} から {hr.get('status')} に変わっています"))
+        b_set = sorted(verification_digest(br, v) for v in b_rows)
+        h_set = sorted(verification_digest(hr, v) for v in (hr.get("verification") or [])
+                       if isinstance(v, dict) and needs_human(v))
+        if b_set != h_set:
+            problems.append((rid, "要求文・数値制約・事実主張・禁止事項か、人が確認する検証手段の記述が変わっています"))
+    if not problems:
+        print("止まっているリリースの版から、人が確認する要求の確認対象は変わっていません")
+        return 0
+    print("リリースが止まっているあいだは、止まった版で人の確認が要る要求を変えられません"
+          "（変えた後の内容だけを確認し直すと、タグの版が確認し直されないままリリースされるため）。")
+    for rid, msg in problems:
+        print(f"- {rid}: {msg}")
+    print("変更を元に戻すか、止まっているリリースを先に出してから（確認記録を直して main に入れる）変更する。")
+    return 1
+
+
 # --------------------------------------------------------------------------
 # CLI
 # --------------------------------------------------------------------------
@@ -1479,6 +1517,11 @@ def main(argv=None) -> int:
     p_dg = sub.add_parser("digest", help="人が確認する検証手段ごとの確認対象の指紋を出力する")
     p_dg.add_argument("id", help="REQ-XXXX")
 
+    p_fz = sub.add_parser("release-freeze",
+                          help="止まっているリリースの版から、人が確認する要求の確認対象が変わっていないかを検査する")
+    p_fz.add_argument("--base", required=True,
+                      help="止まっているリリースの版（リリース用PRのマージコミット）のレジストリのディレクトリ")
+
     sub.add_parser("version", help="このスクリプトの版を出力する")
 
     args = parser.parse_args(argv)
@@ -1487,6 +1530,20 @@ def main(argv=None) -> int:
         return 0
     root = Path(args.dir)
     reg = load_registry(root)
+
+    if args.command == "release-freeze":
+        base = load_registry(Path(args.base))
+        for name, r_ in (("現在", reg), ("止まっているリリースの版", base)):
+            if r_.load_errors or r_.type_errors or not r_.requirements:
+                # 読めないレジストリを「変わっていない」として通さない
+                for src, msg in r_.load_errors:
+                    sys.stderr.write(f"{name}のレジストリを読み込めません: {src}: {msg}\n")
+                for f in r_.type_errors:
+                    sys.stderr.write(f"{name}のレジストリの型が不正です: {f['target']}: {f['message']}\n")
+                if not (r_.load_errors or r_.type_errors):
+                    sys.stderr.write(f"{name}のレジストリに要求が1件もありません: {r_.root}\n")
+                return 1
+        return run_release_freeze(reg, base)
 
     if args.command in {"trace", "human-review"} and not (reg.load_errors or reg.type_errors) and not reg.requirements:
         reg.load_errors.append((str(root), "要求が1件も読み込めませんでした（--dir を確認してください）"))
