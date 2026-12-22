@@ -197,7 +197,7 @@ SDDフェーズ          並列処理          条件・トリガー            
          git check-ignore -q graphify-out/ || echo 'graphify-out/' >> "$(git rev-parse --git-path info/exclude)"
          graphify update .
       2. `graphify query "<タスクの主題>"` で触るファイルを、`graphify affected "<変更したシンボル>" --depth 2` で波及先とテストの漏れを調べる
-      3. 結果は実コードで確かめてから使う。`graphify-out/` はコミットしない
+      3. 結果は実コードで確かめてから使う。失敗や該当なしのときは Grep/Read に切り替える。`graphify-out/` はコミットしない
     - 完了後にコミットを作成（メッセージ: feat(auth): implement login endpoint [TASK-001]）
 
 【Agent tool 呼び出し2】

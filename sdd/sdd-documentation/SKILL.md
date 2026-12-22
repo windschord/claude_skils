@@ -324,7 +324,7 @@ docs/sdd/tasks/ → docs/sdd/design/ → docs/sdd/requirements/
 1. リポジトリのルートでグラフを最新にする。ローカルだけで動き、APIキーは要らない。グラフが無ければ生成し、あれば差分だけ更新する。
 
    ```bash
-   # 生成物をコミットしないよう、手元の除外設定に入れる（.gitignore に既にあれば何もしない）
+   # 生成物をコミットしないよう、手元の除外設定に入れる（.gitignore に既にあれば何もしない。git リポジトリでなければ飛ばす）
    git check-ignore -q graphify-out/ || echo 'graphify-out/' >> "$(git rev-parse --git-path info/exclude)"
    graphify update .
    ```
@@ -343,7 +343,7 @@ docs/sdd/tasks/ → docs/sdd/design/ → docs/sdd/requirements/
    | トラブル調査 | 入口からエラー箇所までの経路と、修正の波及範囲を調べる | `graphify path "<入口>" "<エラー箇所>"` / `graphify affected "<修正するシンボル>" --depth 2` |
 
 3. 候補は Read で実コードを確かめ、確かめたものだけを使う。グラフに出ない呼び出し（動的な呼び出し、設定ファイル経由、未対応の言語）もあるため、シンボル名の Grep も併用する。
-4. 候補が複数出たとき（終了コード3）は、候補のファイルパスを付けて再実行する。`ambiguous` の警告が出たら、選ばれたノードが意図したものか確かめる（関数は `name()` の形で登録される）。
+4. 候補が複数出たとき（終了コード3）は、一覧に出た表記をそのまま引数にして再実行し、通らなければ Grep/Read に切り替える。`ambiguous` の警告が出たら、選ばれたノードが意図したものか確かめる（関数は `name()` の形で登録される）。
 5. 該当なし（終了コード4）やその他の失敗のときは、Grep/Read に切り替える。
 
 並列処理では、worktree で実装するサブエージェントは各 worktree で `graphify update .` を実行し、`graphify-out/` を共有しない。読み取り専用の調査では、親が一度だけ更新してからサブエージェントを起動する（同じグラフへの同時書き込みを避けるため）。

@@ -104,7 +104,7 @@ graphify god-nodes --top 10                            # 最も接続数の多�
 ### ステップ5: 結果の検証と記録
 
 1. 照会結果で挙がったファイル・シンボルを **Read で実コードと突き合わせる**（特に `INFERRED` エッジ）
-2. 検証できた内容だけを、設計ノート／レビュー指摘／Issue本文に転記する（`assets/templates/impact_analysis_note_template_ja.md`）
+2. 検証できた内容だけを、設計ノート／レビュー指摘／Issue本文に転記する。エッジの種別や調査条件まで残すときは、`assets/templates/impact_analysis_note_template_ja.md` の形で添える
 3. 結果と実態が食い違った場合は記録する（任意）
 
 ```bash

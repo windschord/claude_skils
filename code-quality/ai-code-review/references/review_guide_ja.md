@@ -392,7 +392,7 @@ gh api graphql -f query='{ securityVulnerabilities(first: 5, ecosystem: NPM, pac
 1. PRの版のコードでグラフを作る。手元のブランチを変えないよう、一時的な worktree を使う。ローカルだけで動き、APIキーは要らない。PRの版がすでに手元にチェックアウトされていれば、worktree を作らずリポジトリのルートで実行する。同じフォルダが前回から残っていれば、先に手順5で消す。
 
    ```bash
-   # 生成物をコミットしないよう、手元の除外設定に入れる（.gitignore に既にあれば何もしない）
+   # 生成物をコミットしないよう、手元の除外設定に入れる（.gitignore に既にあれば何もしない。git リポジトリでなければ飛ばす）
    git check-ignore -q graphify-out/ || echo 'graphify-out/' >> "$(git rev-parse --git-path info/exclude)"
    git fetch origin "pull/<PR番号>/head" && git worktree add --detach "/tmp/graphify-pr-<PR番号>" FETCH_HEAD
    (cd "/tmp/graphify-pr-<PR番号>" && graphify update .)
@@ -401,7 +401,7 @@ gh api graphql -f query='{ securityVulnerabilities(first: 5, ecosystem: NPM, pac
    ```
 
 2. Read と Grep は、作った worktree（`/tmp/graphify-pr-<PR番号>`）の中で行う。結果は候補として扱い、実コードを読んで問題を確かめられた場合だけ指摘にする。`INFERRED` エッジだけに基づく内容は、指摘ではなく「確認事項」として区別する。グラフに出ない呼び出しもあるため、シンボル名の Grep も併用する。
-3. 候補が複数出たとき（終了コード3）は、候補のファイルパスを付けて再実行する。`ambiguous` の警告が出たら、選ばれたノードが意図したものか確かめる（関数は `name()` の形で登録される）。
+3. 候補が複数出たとき（終了コード3）は、一覧に出た表記をそのまま引数にして再実行し、通らなければ Grep/Read に切り替える。`ambiguous` の警告が出たら、選ばれたノードが意図したものか確かめる（関数は `name()` の形で登録される）。
 4. 該当なし（終了コード4）やその他の失敗のときは、Grep/Read に切り替える。
 5. 確かめ終わったら、作った worktree を消す。
 

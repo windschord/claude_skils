@@ -237,7 +237,7 @@ sdd-documentation（オーケストレーター）
 - **references/sdd_integration_ja.md** - SDDフェーズ別活用ガイド（要求管理／タスク計画／設計／実装／レビュー／トラブルシューティング）
 - **assets/templates/impact_analysis_note_template_ja.md** - 影響範囲調査ノート（PR設計ノート・Issue本文に貼る）
 
-> **注**: コードベースを調べるスキル（requirement-management / task-planning / sdd-documentation / sdd-troubleshooting / ai-code-review / self-review）と `agents/task-executing.md`、サブエージェントへのプロンプト例（`agent_teams_guide_ja.md`）は、graphify の使い方をそれぞれの中に書く。zip単体でアップロードした環境でも手順が通じるようにするためで、graphify-codebase へのリンクは張らず、スキル名で案内する（別カテゴリへのリンクはzipに同梱されない）。共通の手順（導入の確認・手元の除外設定・`graphify update .`・実コードでの確認・Grep/Read への切り替え）を変えるときは、全部を同時に直す。
+> **注**: コードベースを調べるスキル（requirement-management / task-planning / sdd-documentation / sdd-troubleshooting / ai-code-review / self-review）は、graphify の使い方をそれぞれの中に書く。`agents/task-executing.md` と、サブエージェントへのプロンプト例（`agent_teams_guide_ja.md`）も同じ。zip単体でアップロードした環境でも手順が通じるようにするためで、graphify-codebase へのリンクは張らず、スキル名で案内する（別カテゴリへのリンクはzipに同梱されない）。共通の手順（導入の確認・手元の除外設定・`graphify update .`・実コードでの確認・Grep/Read への切り替え）を変えるときは、全部を同時に直す。
 
 ### saas/saas-spec-document/
 - **SKILL.md** - SaaSサービス仕様書作成スキル（経済産業省ガイドライン準拠）
