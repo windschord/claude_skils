@@ -37,10 +37,10 @@ jobs:
           # （件数の上限で取りこぼさないよう、すべてのページを読む）。
           # 止まっているリリース（マージ済みで未リリース）のリリース用PRのマージコミット（タグが指す版）を集める
           nums=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=closed&labels=autorelease%3A%20pending&per_page=100" \
-            --jq '.[] | select(.pull_request.merged_at != null) | .number')
+            --jq '.[] | select(.pull_request != null) | .number')
           pending=""
           for n in $nums; do
-            sha=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$n" --jq 'select(.base.ref == "main") | .merge_commit_sha')
+            sha=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$n" --jq 'select(.merged_at != null and .base.ref == "main") | .merge_commit_sha')
             if [ -n "$sha" ]; then pending="${pending:+$pending }$sha"; fi
           done
           echo "pending=$pending" >> "$GITHUB_OUTPUT"

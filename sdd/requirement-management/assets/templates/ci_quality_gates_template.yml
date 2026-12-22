@@ -136,10 +136,10 @@ jobs:
           # gh pr list --label は検索APIを使い、マージ直後は索引に載っていないことがあるため、一覧APIでラベルを絞って探す
           # （件数の上限で取りこぼさないよう、すべてのページを読む）
           nums=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=closed&labels=autorelease%3A%20pending&per_page=100" \
-            --jq '.[] | select(.pull_request.merged_at != null) | .number')
+            --jq '.[] | select(.pull_request != null) | .number')
           shas=""
           for n in $nums; do
-            sha=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$n" --jq 'select(.base.ref == "main") | .merge_commit_sha')
+            sha=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$n" --jq 'select(.merged_at != null and .base.ref == "main") | .merge_commit_sha')
             if [ -n "$sha" ]; then shas="${shas:+$shas }$sha"; fi
           done
           if [ -z "$shas" ]; then echo "止まっているリリースはありません"; exit 0; fi
