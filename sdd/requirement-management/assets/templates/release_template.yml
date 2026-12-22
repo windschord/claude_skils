@@ -18,6 +18,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      issues: read # 止まっているリリース用PRをラベルで探す（issues の一覧API）
     steps:
       # マージ済みで未リリースのリリース用PR（ラベル autorelease: pending）があれば、タグ・リリースを作る直前に
       # 人の確認を判定し直す。リリース用PRのチェックは作成時・更新時の日付で判定するため、待機中に確認記録が

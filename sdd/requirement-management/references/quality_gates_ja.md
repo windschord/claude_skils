@@ -107,7 +107,7 @@ OKとして扱うのは、承認者本人がClaudeに直接書いた発言だけ
 6. `scripts/reqctl.py` はスキルからコピーして使うため、スキルを更新したら `python3 scripts/reqctl.py version` とスキル側の版（SKILL.md の `metadata.version`）を比べ、違えば差し替える。`version` サブコマンドが無い旧版（1.0.0）から差し替えるときは、同じPRで次も行う（行わないと差し替えた直後から全PRが落ちる）。
    - 有効な要求の `kind: manual` に `method`（`device` / `manual`）を書く（1.1.0 から未記入は `E-METHOD`）。
    - 置いてある req-lint（`ci_req_lint_template.yml`）の `validate` から `--strict` を外すか、品質ゲート（手順1）に置き換える（`method` を書いた手動確認は、確認するまで `W-UNCONFIRMED` の警告が出るため）。
-   - 1.2.0 へ上げるときは、同じPRで `quality-gates.yml` に `release-freeze` ジョブを、`release-please.yml` にタグ直前の `release-freeze` のステップを足す（テンプレートと同じ形）。マージしたら、`release-freeze` を必須チェックに足す。
+7. 1.2.0 より前の版から上げるときは、同じPRで `quality-gates.yml` に `release-freeze` ジョブを、`release-please.yml` にタグ直前の `release-freeze` のステップを足す（テンプレートと同じ形。`reqctl.py` だけを差し替えても、止まっているリリースの要求の変更は止まらない）。マージしたら、`release-freeze` を必須チェックに足す。
 
 ## 既存リポジトリへの導入
 

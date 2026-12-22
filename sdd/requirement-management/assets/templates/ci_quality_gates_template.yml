@@ -124,6 +124,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+      issues: read # 止まっているリリース用PRをラベルで探す（issues の一覧API）
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
