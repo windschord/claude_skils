@@ -1,7 +1,7 @@
 # 要求充足の品質ゲート（段1だけ先に実行し、通ったら段2〜5を並列で実行する）
 # 配置: .github/workflows/quality-gates.yml
 # 使い方: 段4・段5の run を、プロジェクトのコマンドに差し替える。
-#         ブランチ保護で stage1〜stage4 と、残した場合だけ stage5-formal を必須チェックにする（human-review-nightly は除く）。
+#         ブランチ保護で stage1〜stage4 と release-freeze、残した場合だけ stage5-formal を必須チェックにする（human-review-nightly は除く）。
 #         spec/model/ を使わない（形式検証をしない）プロジェクトは、stage5 を消す（消したジョブを必須チェックに登録すると、全PRがマージできなくなる）。
 name: quality-gates
 
@@ -38,10 +38,10 @@ jobs:
       - run: pip install pyyaml
       - uses: cue-lang/setup-cue@v1.0.1
         with: { version: "v0.18.1" } # 固定する（出力形式の変更で段2が落ちるのを防ぐ）
-      # spec/ からの再生成（CUEなしなら setup-cue と cue export の2ステップを消す。次の正本チェックは spec/ がないと自動で省略される）。
+      # spec/ からの再生成（CUEなしなら setup-cue と cue export の2ステップを消す。次の正本チェックは spec/ 直下に .cue がないと自動で省略される）。
       # Gherkin/OpenAPI等の生成コマンドもここに足す
       - name: 要求の正本が spec/ だけであること（旧YAMLの残りを検出。サブフォルダと .yml も対象）
-        if: hashFiles('spec/**/*.cue') != ''
+        if: hashFiles('spec/*.cue') != '' # 要求のCUEは spec/ 直下。spec/nfr/（ipa-nfr-workflow）だけのリポジトリでは動かさない
         run: |
           extra=$(find docs/requirements -path docs/requirements/generated -prune -o \( -name '*.yaml' -o -name '*.yml' \) -print 2>/dev/null \
             | grep -v -e '^docs/requirements/requirements.yaml$' -e '^docs/requirements/glossary.yaml$' || true)
@@ -115,6 +115,43 @@ jobs:
         run: |
           echo "TODO Alloy / TLA+ の検証コマンドに差し替える"
           exit 1
+
+  # リリースが止まっているあいだ（マージ済みで未リリースのリリース用PR、ラベル autorelease: pending があるあいだ）は、
+  # 止まった版で人の確認が要る要求の確認対象（要求文・数値制約・事実主張・禁止事項と検証手段の記述）を変えるPRを落とす。
+  # タグは止まった版を指すので、変えた後の内容だけを確認し直すとタグの版が確認されないまま出るため。必須チェックにする。
+  # 止まっているリリースがなければ何もせず通る（release-please を置かないリポジトリでも通る）
+  release-freeze:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read # 止まっているリリース用PRをラベルで探す（issues の一覧API）
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - run: pip install pyyaml
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # gh pr list --label は検索APIを使い、マージ直後は索引に載っていないことがあるため、一覧APIでラベルを絞って探す
+          # （件数の上限で取りこぼさないよう、すべてのページを読む）
+          nums=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=closed&labels=autorelease%3A%20pending&per_page=100" \
+            --jq '.[] | select(.pull_request != null) | .number')
+          shas=""
+          for n in $nums; do
+            sha=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$n" --jq 'select(.merged_at != null and .base.ref == "main") | .merge_commit_sha')
+            if [ -n "$sha" ]; then shas="${shas:+$shas }$sha"; fi
+          done
+          if [ -z "$shas" ]; then echo "止まっているリリースはありません"; exit 0; fi
+          fail=0
+          for sha in $shas; do
+            git fetch --no-tags --depth=1 origin "$sha"
+            git worktree add --detach "$RUNNER_TEMP/frozen-$sha" "$sha"
+            python3 scripts/reqctl.py release-freeze --base "$RUNNER_TEMP/frozen-$sha/docs/requirements" || fail=1
+          done
+          exit "$fail"
 
   # 夜間と main への push で、人の確認記録が後から悪くなったもの（期限切れ・要再確認・確認者不正など）を検査する。
   # 確認待ち（未確認）は普段の状態なので、ここでは落とさない（リリース用PRとタグ直前の判定で止める）。必須チェックにはしない。

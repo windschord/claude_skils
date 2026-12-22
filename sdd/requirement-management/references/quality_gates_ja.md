@@ -82,6 +82,7 @@
 - 確認記録は `verified_digest` で確認した対象に結び付ける。指紋は要求文・数値制約・事実主張・禁止事項と、検証手段の種別・参照・方法・観測結果から作る。どれかが変わると一致しなくなり、`human-review` は「要再確認」に挙げ、`validate` は `W-DIGEST-CHANGED` を出す。`verified_digest` がない確認記録も「要再確認」になる（何を確認したかが分からないため）。文言だけの修正でも指紋は変わるので、確認をやり直すか、変更前に確認し直す範囲を決めておく。
 - リリース前は `human-review --check` を実行する。未確認・確認者なし・期限切れ・日付不正（未来日付を含む）・要再確認・確認者不正があれば exit 1。要求が0件のレジストリでは失敗する（`--dir` の誤りを素通りさせないため。`trace` も同じ）。
 - **人の承認が必須になる場所**: 通常のPRは、PRテンプレートの確認チェックと承認コメント。リリースは、リリース用PRの `human-review-gate` と、リリース用PRのマージ後にタグ・リリースを作る直前の再判定（失敗条件はどちらも上の `--check` と同じ）。リリース用PRのチェックはCIを動かした時点の日付で判定するので、マージを待つあいだに期限切れになっても再実行されない。そのためマージ後にもう一度判定し、落ちたらタグ・リリースを作らない（`release_template.yml`）。マージ済みで未リリースのリリース用PRがあるあいだは、`main` への push のたびに判定し直すので、確認をやり直して確認記録を `main` に入れると、その push で通ればタグ・リリースが作られる（手で再実行してもよい）。ただしタグはリリース用PRのマージコミットを指すため、直した確認記録はタグの中には入らず、次のリリースに入る。タグの中身まで確認済みにしたいときは、リリース用PRをマージする前に確認をやり直す。
+- **リリースが止まっているあいだの要求の変更**: タグを作る直前の再判定は現在の `main` の確認記録で判定するので、止まっているあいだに要求を変えて変えた後の内容だけを確認し直すと、タグの版（変える前の内容）は確認されないまま通ってしまう。これを `release-freeze` で止める。止まっているリリース（ラベル `autorelease: pending` のマージ済みリリース用PR）があるあいだは、そのマージコミットの版で人の確認が要る要求の確認対象（`verified_digest` の対象）・状態を変えるPRと削除するPRを、品質ゲートの `release-freeze` ジョブが落とす。タグを作る直前にも同じ検査をして、PRを通らずに入った変更でもタグ・リリースを作らない。対象は止まった版で `active` の要求で、判定の基準（`policy.manual_stale_days`・`human_verifiers`）の変更も止める。確認記録（`last_verified`・`verified_by`・`verified_digest`）の更新、要求の追加、人が確認する検証手段の追加は止めない。止まったときは、変更を元に戻すか、先に確認をやり直してリリースを出してから変える。
 
 ## 実機確認の承認フロー（会話でのOK → PRコメント）
 
@@ -102,10 +103,11 @@ OKとして扱うのは、承認者本人がClaudeに直接書いた発言だけ
 2. `assets/templates/pull_request_template_ja.md` を `.github/PULL_REQUEST_TEMPLATE.md` に置く。
 3. `assets/templates/issue_*_ja.yml` を `.github/ISSUE_TEMPLATE/` に置く。
 4. （任意）release-please でリリースを管理するなら、`assets/templates/release_template.yml` を `.github/workflows/release-please.yml` に置き、`release_please_*.json` を置く（手順は `branch_release_ja.md`）。リリース用PRは `GITHUB_TOKEN` で作られ、CIは承認待ちになり自動では動かないので、マージ前に人がリリース用PRの「Approve workflows to run」を押すか `main` を取り込み、CIを動かす（`branch_release_ja.md` の手順3）。置かないときは、`human-review-gate` を必須チェックにしない。その場合、確認記録の期限切れ・要再確認をCIで判定するのは、品質ゲートの `human-review-nightly`（夜間と `main` への push で実行。確認待ちの「未確認」では落とさず、期限切れ・要再確認など確認済みの記録が後から悪くなったものだけで落とす。必須チェックにはしない）だけになる。未確認のまま使い続けないよう、確認待ちはPRの確認項目で追う。
-5. CI基盤はGitHub Actionsのみを対象とする。ブランチ保護で `stage1`〜`stage4` と、残した場合だけ `stage5-formal` を必須チェックにする（消したジョブを登録すると、報告されないチェックを待ち続けて全PRがマージできなくなる。`human-review-nightly` は必須にしない。手順は `branch_release_ja.md`）。必須チェックにしないと、ゲートが落ちてもマージできてしまう。
+5. CI基盤はGitHub Actionsのみを対象とする。ブランチ保護で `stage1`〜`stage4` と `release-freeze`、残した場合だけ `stage5-formal` を必須チェックにする（消したジョブを登録すると、報告されないチェックを待ち続けて全PRがマージできなくなる。`human-review-nightly` は必須にしない。手順は `branch_release_ja.md`）。必須チェックにしないと、ゲートが落ちてもマージできてしまう。
 6. `scripts/reqctl.py` はスキルからコピーして使うため、スキルを更新したら `python3 scripts/reqctl.py version` とスキル側の版（SKILL.md の `metadata.version`）を比べ、違えば差し替える。`version` サブコマンドが無い旧版（1.0.0）から差し替えるときは、同じPRで次も行う（行わないと差し替えた直後から全PRが落ちる）。
    - 有効な要求の `kind: manual` に `method`（`device` / `manual`）を書く（1.1.0 から未記入は `E-METHOD`）。
    - 置いてある req-lint（`ci_req_lint_template.yml`）の `validate` から `--strict` を外すか、品質ゲート（手順1）に置き換える（`method` を書いた手動確認は、確認するまで `W-UNCONFIRMED` の警告が出るため）。
+7. 1.2.0 より前の版から上げるときは、同じPRで `quality-gates.yml` に `release-freeze` ジョブを足し、`release-please.yml` の `release-please` ジョブをテンプレートのものに置き換える。止まっているリリースの探し方が変わり、`issues` の読み取り権限（テンプレートでは `issues: write`）とタグ直前の `release-freeze` のステップが加わるためで、ステップだけを足すと探す側が版を出さず、検査が一度も動かない。`reqctl.py` だけを差し替えても、止まっているリリースの要求の変更は止まらない。マージしたら、`release-freeze` を必須チェックに足す。
 
 ## 既存リポジトリへの導入
 
@@ -124,5 +126,6 @@ release-please を入れるときは、`release-type` を言語に合わせ、�
 ## 既知の限界
 
 - 確認記録と確認対象の結び付き（`verified_digest`）は、要求文と検証手段の記述が変わったことまでを検出する。記述を変えずに実装だけが変わった場合は検出しないので、実装の変更で実機の挙動が変わるときは、PRの確認項目で確認のやり直しを判断する。
-- マージ後のタグ作成前の再判定は、現在の `main` の要求と確認記録で判定する。リリースが止まっているあいだに同じ要求を変えて、変えた後の内容だけを確認し直すと、再判定は通るが、タグが指す版（変える前の内容）は確認し直されていない。リリースが止まっているあいだは、止まった版の要求を変えずに確認をやり直す。
+- 確認し直した結果、止まった版を出せないと分かったとき（実機で要求を満たしていないなど）にリリースを取りやめる手順は、まだ決めていない。止まっているリリース用PRのラベル `autorelease: pending` を外すと `release-freeze` は止めなくなるが、その版の番号は使われないまま欠け、release-please の次のリリースの扱いも確かめていない。
+- `release-freeze` は、人の確認が要る要求の確認対象だけを止める。テストだけで確かめる要求の変更は止めない（タグの版のテストはリリース用PRのCIで通っている）。実装だけの変更で実機の挙動が変わる場合も止めない（上の `verified_digest` の限界と同じ）。
 - CUE採用先で旧YAMLに要求が残ると、`policy.canonical_files` の検査（`E-NONCANONICAL`）で `validate` / `trace` / `human-review` が落ちる。テンプレートの段2にある「正本が `spec/` だけ」の検査も、サブフォルダと `.yml` を含めて同じものを止める。
