@@ -32,10 +32,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # gh pr list --label は検索APIを使い、マージ直後は索引に載っていないことがあるため、一覧APIで数える
+          # gh pr list --label は検索APIを使い、マージ直後は索引に載っていないことがあるため、一覧APIでラベルを絞って探す
+          # （件数の上限で取りこぼさないよう、すべてのページを読む）。
           # 止まっているリリース（マージ済みで未リリース）のリリース用PRのマージコミット（タグが指す版）を集める
-          pending=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=closed&base=main&sort=updated&direction=desc&per_page=50" \
-            --jq '[.[] | select(.merged_at != null and any(.labels[]; .name == "autorelease: pending")) | .merge_commit_sha] | join(" ")')
+          nums=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=closed&labels=autorelease%3A%20pending&per_page=100" \
+            --jq '.[] | select(.pull_request.merged_at != null) | .number')
+          pending=""
+          for n in $nums; do
+            pending="$pending $(gh api "repos/$GITHUB_REPOSITORY/pulls/$n" --jq 'select(.base.ref == "main") | .merge_commit_sha')"
+          done
+          pending=$(echo $pending)
           echo "pending=$pending" >> "$GITHUB_OUTPUT"
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ -n "$pending" ]; then
             echo "gate=true" >> "$GITHUB_OUTPUT"

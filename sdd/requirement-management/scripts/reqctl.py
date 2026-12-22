@@ -1446,10 +1446,23 @@ def run_release_freeze(reg: Registry, base: Registry) -> int:
     止まっているあいだに要求を変えて変えた後の内容だけを確認し直すと、タグの版は確認し直されないまま
     再判定が通る。これを防ぐため、base で人の確認が要る要求は、確認対象（要求文・数値制約・事実主張・
     禁止事項と検証手段の記述。verification_digest の対象）・状態を変えず、消さないことを求める。
-    確認記録（last_verified・verified_by・verified_digest）の更新と、要求の追加は止めない。
+    人の確認を判定するのは active の要求だけなので、base で active の要求だけを対象にする。
+    判定の基準になる policy（manual_stale_days・human_verifiers）も変えさせない（期限や確認者の基準を
+    緩めると、タグの版の確認記録が確認し直されないまま再判定を通るため）。
+    確認記録（last_verified・verified_by・verified_digest）の更新、要求の追加、人が確認する検証手段の追加は止めない。
     """
     problems = []
+    b_stale = base.policy.get("manual_stale_days", DEFAULT_MANUAL_STALE_DAYS)
+    h_stale = reg.policy.get("manual_stale_days", DEFAULT_MANUAL_STALE_DAYS)
+    if str(b_stale) != str(h_stale):
+        problems.append(("policy.manual_stale_days", f"{b_stale} から {h_stale} に変わっています"))
+    b_hv = sorted(str(x) for x in (base.policy.get("human_verifiers") or []))
+    h_hv = sorted(str(x) for x in (reg.policy.get("human_verifiers") or []))
+    if b_hv != h_hv:
+        problems.append(("policy.human_verifiers", "確認者として扱う名前が変わっています"))
     for rid, br in sorted(base.requirements.items()):
+        if br.get("status") != "active":
+            continue
         b_rows = [v for v in (br.get("verification") or []) if isinstance(v, dict) and needs_human(v)]
         if not b_rows:
             continue
@@ -1459,15 +1472,14 @@ def run_release_freeze(reg: Registry, base: Registry) -> int:
             continue
         if hr.get("status") != br.get("status"):
             problems.append((rid, f"状態が {br.get('status')} から {hr.get('status')} に変わっています"))
-        b_set = sorted(verification_digest(br, v) for v in b_rows)
-        h_set = sorted(verification_digest(hr, v) for v in (hr.get("verification") or [])
-                       if isinstance(v, dict) and needs_human(v))
-        if b_set != h_set:
+        h_set = {verification_digest(hr, v) for v in (hr.get("verification") or [])
+                 if isinstance(v, dict) and needs_human(v)}
+        if any(verification_digest(br, v) not in h_set for v in b_rows):
             problems.append((rid, "要求文・数値制約・事実主張・禁止事項か、人が確認する検証手段の記述が変わっています"))
     if not problems:
-        print("止まっているリリースの版から、人が確認する要求の確認対象は変わっていません")
+        print("止まっているリリースの版から、人が確認する要求の確認対象と判定の基準は変わっていません")
         return 0
-    print("リリースが止まっているあいだは、止まった版で人の確認が要る要求を変えられません"
+    print("リリースが止まっているあいだは、止まった版で人の確認が要る要求と、確認の判定の基準を変えられません"
           "（変えた後の内容だけを確認し直すと、タグの版が確認し直されないままリリースされるため）。")
     for rid, msg in problems:
         print(f"- {rid}: {msg}")

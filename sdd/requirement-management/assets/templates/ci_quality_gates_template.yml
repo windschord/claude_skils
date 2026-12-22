@@ -132,9 +132,15 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # gh pr list --label は検索APIを使い、マージ直後は索引に載っていないことがあるため、一覧APIで探す
-          shas=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=closed&base=main&sort=updated&direction=desc&per_page=50" \
-            --jq '.[] | select(.merged_at != null and any(.labels[]; .name == "autorelease: pending")) | .merge_commit_sha')
+          # gh pr list --label は検索APIを使い、マージ直後は索引に載っていないことがあるため、一覧APIでラベルを絞って探す
+          # （件数の上限で取りこぼさないよう、すべてのページを読む）
+          nums=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=closed&labels=autorelease%3A%20pending&per_page=100" \
+            --jq '.[] | select(.pull_request.merged_at != null) | .number')
+          shas=""
+          for n in $nums; do
+            shas="$shas $(gh api "repos/$GITHUB_REPOSITORY/pulls/$n" --jq 'select(.base.ref == "main") | .merge_commit_sha')"
+          done
+          shas=$(echo $shas)
           if [ -z "$shas" ]; then echo "止まっているリリースはありません"; exit 0; fi
           fail=0
           for sha in $shas; do
