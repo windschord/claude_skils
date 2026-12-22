@@ -389,13 +389,13 @@ gh api graphql -f query='{ securityVulnerabilities(first: 5, ecosystem: NPM, pac
 
 変更されたシンボルの呼び出し元・依存先のうち、**差分に含まれていないもの**が変更の影響を受けないかを確かめる。最初に `command -v graphify` を実行する。**入っていれば必ず使う。** 無ければ Grep/Read だけで確かめる（導入は勧めず、作業も止めない）。
 
-1. PRの版のコードでグラフを作る。手元のブランチを変えないよう、一時的な worktree を使う。ローカルだけで動き、APIキーは要らない。レビューする差分と同じコミットがすでに手元にチェックアウトされていれば、worktree を作らずリポジトリのルートを調査先にする。
+1. PRの版のコードでグラフを作る。手元のブランチを変えないよう、一時的な worktree を使う。ローカルだけで動き、APIキーは要らない。レビューする差分と同じコミットが手元にチェックアウトされていて、`git status --porcelain` の出力が空のときだけ、worktree を作らずリポジトリのルートを調査先にする。
 
    ```bash
-   # レビューする差分と同じコミットのSHAと、PRのあるリポジトリを確かめる
+   # 差分を取得したときに控えた headRefOid と同じかを確かめる（控えていなければ、これを控えて差分を取り直す）
    gh pr view <PR番号> --json headRefOid,url
    # 生成物をコミットしないよう、手元の除外設定に入れる（.gitignore に既にあれば何もしない）
-   git check-ignore -q graphify-out/ || printf '\ngraphify-out/\n' >> "$(git rev-parse --git-path info/exclude)"
+   git check-ignore -q --no-index graphify-out/ || printf '\ngraphify-out/\n' >> "$(git rev-parse --git-path info/exclude)"
    # ほかの調査と重ならないよう、毎回新しいフォルダを作る。表示されたパスを、以下の <調査先> に入れる
    mktemp -d /tmp/graphify-pr-XXXXXX
    git fetch origin "pull/<PR番号>/head" && git worktree add --detach "<調査先>" <headRefOid>
@@ -405,14 +405,15 @@ gh api graphql -f query='{ securityVulnerabilities(first: 5, ecosystem: NPM, pac
    ```
 
    - `origin` がPRのあるリポジトリと違う（フォークなど）ときは、`origin` をそのリポジトリのリモート名かURLに置き換える
-   - 差分を取得したあとにPRが更新されていたら、差分を取り直してから始める
+   - 控えた headRefOid と違っていたら、PRが更新されている。差分を取り直し、新しい headRefOid で始める
 
 2. Read と Grep は調査先の中で行う。結果は候補として扱い、実コードを読んで問題を確かめられた場合だけ指摘にする。`INFERRED` エッジだけに基づく内容は、指摘ではなく「確認事項」として区別する。グラフに出ない呼び出しもあるため、シンボル名の Grep も併用する。
 3. 候補が複数表示されたときは、一覧に出た表記をそのまま引数にして再実行し、通らなければ Grep/Read に切り替える。`ambiguous` の警告が出たら、選ばれたノードが意図したものか確かめる（関数は `name()` の形で登録される）。
 4. 該当なしと表示されたときや失敗したときは、Grep/Read に切り替える。
-5. 確かめ終わったら、手順1で自分が作った worktree だけを消す。前から残っているほかの worktree には触らない。
+5. 確かめ終わったら、手順1で自分が作った worktree だけを消す。リポジトリのルートを調査先にしたときは、何も消さない。前から残っているほかの worktree にも触らない。
 
    ```bash
+   # worktree を作ったときだけ実行する
    git worktree remove --force "<調査先>"
    ```
 

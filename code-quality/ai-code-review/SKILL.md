@@ -146,6 +146,9 @@ PR URLまたは番号 + 再レビュー指示を受け取る
 `gh` CLIを使用してPR情報を取得する。
 
 ```bash
+# 差分と同じ版を後で調べられるよう、先頭コミットのSHA（headRefOid）とPRのURLを控える
+gh pr view <PR番号> --json headRefOid,url
+
 # PR差分の取得
 gh pr diff <PR番号>
 

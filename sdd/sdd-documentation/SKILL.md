@@ -325,7 +325,7 @@ docs/sdd/tasks/ → docs/sdd/design/ → docs/sdd/requirements/
 
    ```bash
    # 生成物をコミットしないよう、手元の除外設定に入れる（.gitignore に既にあれば何もしない。git リポジトリでなければ飛ばす）
-   git check-ignore -q graphify-out/ || printf '\ngraphify-out/\n' >> "$(git rev-parse --git-path info/exclude)"
+   git check-ignore -q --no-index graphify-out/ || printf '\ngraphify-out/\n' >> "$(git rev-parse --git-path info/exclude)"
    graphify update .
    ```
 

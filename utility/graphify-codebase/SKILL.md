@@ -62,7 +62,7 @@ graphify update .
 - 生成の前に、`graphify-out/` を手元の除外設定に入れる（`.gitignore` に既にあれば何もしない）
 
   ```bash
-  git check-ignore -q graphify-out/ || printf '\ngraphify-out/\n' >> "$(git rev-parse --git-path info/exclude)"
+  git check-ignore -q --no-index graphify-out/ || printf '\ngraphify-out/\n' >> "$(git rev-parse --git-path info/exclude)"
   ```
 
 - `graphify-out/` がすでに Git で追跡されているリポジトリでは除外設定が効かないため、更新で出た差分をコミットに含めない
