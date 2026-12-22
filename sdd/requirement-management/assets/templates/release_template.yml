@@ -40,9 +40,9 @@ jobs:
             --jq '.[] | select(.pull_request.merged_at != null) | .number')
           pending=""
           for n in $nums; do
-            pending="$pending $(gh api "repos/$GITHUB_REPOSITORY/pulls/$n" --jq 'select(.base.ref == "main") | .merge_commit_sha')"
+            sha=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$n" --jq 'select(.base.ref == "main") | .merge_commit_sha')
+            if [ -n "$sha" ]; then pending="${pending:+$pending }$sha"; fi
           done
-          pending=$(echo $pending)
           echo "pending=$pending" >> "$GITHUB_OUTPUT"
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ -n "$pending" ]; then
             echo "gate=true" >> "$GITHUB_OUTPUT"

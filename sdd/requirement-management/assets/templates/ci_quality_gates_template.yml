@@ -139,9 +139,9 @@ jobs:
             --jq '.[] | select(.pull_request.merged_at != null) | .number')
           shas=""
           for n in $nums; do
-            shas="$shas $(gh api "repos/$GITHUB_REPOSITORY/pulls/$n" --jq 'select(.base.ref == "main") | .merge_commit_sha')"
+            sha=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$n" --jq 'select(.base.ref == "main") | .merge_commit_sha')
+            if [ -n "$sha" ]; then shas="${shas:+$shas }$sha"; fi
           done
-          shas=$(echo $shas)
           if [ -z "$shas" ]; then echo "止まっているリリースはありません"; exit 0; fi
           fail=0
           for sha in $shas; do
