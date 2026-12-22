@@ -1,13 +1,20 @@
 # release-please によるリリース管理（Conventional Commits → リリース用PR → マージでタグ・リリース）
 # 配置: .github/workflows/release-please.yml
 # 前提: release-please-config.json / .release-please-manifest.json を置くこと。
-#       RELEASE_PLEASE_TOKEN（PATまたはGitHub Appのトークン）が必要。GITHUB_TOKEN で作ったPRは他のワークフローを起動しない。
+#       トークンは GITHUB_TOKEN を使う（合鍵の管理をしないため）。リポジトリ設定の
+#       Settings > Actions > General > Workflow permissions で「Allow GitHub Actions to create and approve pull requests」を有効にする。
+#       GITHUB_TOKEN で作った・更新したリリース用PRでは、他のワークフロー（品質ゲート・ビルドやテスト・human-review-gate）の
+#       実行が承認待ちになり、自動では動かない。リリース用PRをマージする直前に、人がリリース用PRの「Approve workflows to run」を押す
+#       （遅れていれば main を取り込む）と、pull_request の CI が動く（手順は references/branch_release_ja.md の手順3）。
+#       workflow_dispatch のチェックは必須チェックとして数えられないので、その代わりにはならない。
 name: release-please
 
 on:
   push:
     branches: [main]
   pull_request:
+    # ready_for_review: 下書きで作ったリリース用PRを人が Ready for review にしたときにも動かす（GITHUB_TOKEN で作ったPR向け）
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch: # 期限切れなどでリリースが止まったとき、手で再実行する（確認記録を main に入れた push でも再判定される）
 
 jobs:
@@ -18,10 +25,15 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-      issues: read # 止まっているリリース用PRをラベルで探す（issues の一覧API）
+      issues: write # リリース用PRのラベル（autorelease: pending など）を付け、止まっているリリース用PRをラベルで探すため
+    # 成果物のビルド・添付を後続ジョブで行うときに使う（needs.release-please.outputs.*）。
+    # id: release は判定ステップなので、release-please-action の出力は id: rp から渡す
+    outputs:
+      release_created: ${{ steps.rp.outputs.release_created }}
+      tag_name: ${{ steps.rp.outputs.tag_name }}
     steps:
       # マージ済みで未リリースのリリース用PR（ラベル autorelease: pending）があれば、タグ・リリースを作る直前に
-      # 人の確認を判定し直す。リリース用PRのチェックは作成時・更新時の日付で判定するため、待機中に確認記録が
+      # 人の確認を判定し直す。リリース用PRのチェックは実行した時点の日付で判定するため、待機中に確認記録が
       # 期限切れになってもPR側では再実行されない。ここで落ちたら、タグ・リリースは作られない。
       # ラベルが残っているあいだは、以後の main への push でも毎回判定する（確認記録を直して main に入れると、
       # その push で判定し直され、通ればタグ・リリースが作られる）
@@ -63,15 +75,10 @@ jobs:
             git worktree add --detach "$RUNNER_TEMP/frozen-$sha" "$sha"
             python3 scripts/reqctl.py release-freeze --base "$RUNNER_TEMP/frozen-$sha/docs/requirements"
           done
-      # GitHub Appを使う場合は、次のステップのコメントを外し、下の token を steps.app.outputs.token に変える
-      # - id: app
-      #   uses: actions/create-github-app-token@v1
-      #   with:
-      #     app-id: ${{ secrets.RELEASE_PLEASE_APP_ID }}
-      #     private-key: ${{ secrets.RELEASE_PLEASE_APP_KEY }}
-      - uses: googleapis/release-please-action@v4
+      - id: rp
+        uses: googleapis/release-please-action@v4
         with:
-          token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+          token: ${{ github.token }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
           # 判定しなかった実行ではタグ・リリースを作らない（リリース用PRの作成・更新だけ行う）。
@@ -79,7 +86,8 @@ jobs:
           # そのマージの push で始まる実行が判定し、通ればタグ・リリースを作る
           skip-github-release: ${{ steps.release.outputs.gate != 'true' }}
 
-  # リリース用PRで、人の確認が済んでいることを必須にする（このジョブを必須チェックにする）
+  # リリース用PRで、人の確認が済んでいることを必須にする（このジョブを必須チェックにする）。GITHUB_TOKEN で作った
+  # リリース用PRでは承認待ちになるので、人が「Approve workflows to run」を押したとき（または main を取り込んだとき）に動く
   human-review-gate:
     if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'release-please--')
     runs-on: ubuntu-latest
