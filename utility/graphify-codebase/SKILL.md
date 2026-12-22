@@ -13,7 +13,7 @@ metadata:
 
 1. **必ず使い、無ければセットアップする**: 既存コードの調査では、無ければステップ1の手順で入れてから使う。確認は求めず、入れたことを報告に一言書く。セットアップや生成・更新に失敗したときは、理由を一言伝えて Grep/Glob/Read で調査し、Graphifyが無いことで作業を止めない
 2. **グラフは仮説、コードが正**: `INFERRED`（推論）エッジは裏付けではなく調査の手がかり。設計判断・指摘・修正の根拠にする前に、必ず該当コードを読んで確認する
-3. **設定やフックの書き換えは承認のうえで行う**: 自動で行ってよいのは、CLI本体をユーザー領域に入れることだけ。`graphify install`（スキルの配置）、`graphify claude install`（CLAUDE.md の書き換えとフックの追加）、`graphify hook install`（gitフックの書き換え）は、承認なしに実行しない
+3. **設定やフックの書き換えは承認を得てから行う**: 自動で行ってよいのは、CLI本体をユーザー領域に入れることだけ。`graphify install`（スキルの配置）、`graphify claude install`（CLAUDE.md の書き換えとフックの追加）、`graphify hook install`（gitフックの書き換え）は、承認なしに実行しない
 4. **生成物はコミットしない**: `graphify-out/` は派生物。調査のついでに `.gitignore` を書き換えると作業中のPRに無関係な差分が混ざるため、手元の除外設定（`.git/info/exclude`）に入れる。`.gitignore` と `.claudeignore` への追加（後者は書き込みでプロンプトキャッシュが無効化されるのを防ぐ）は、ユーザーが望んだときに行う
 5. **外部送信の範囲を意識する**: コード（AST解析）はローカルで処理されるが、ドキュメント・画像等の意味的解析は設定したモデル／APIキー経由で外部に送られる。機密リポジトリでは `--code-only` を既定にする
 
@@ -41,7 +41,7 @@ command -v graphify || uv tool install graphifyy==0.9.132 || pipx install graphi
     mkdir -p ~/.local/bin && ln -sf ~/.local/share/graphify-venv/bin/graphify ~/.local/bin/graphify; }
 ```
 
-- 前提は Python 3.11.5 以上。`uv` があれば、足りない Python も `uv` が用意する。パッケージ名は graphifyy（yが2つ）。通信先は pypi.org と files.pythonhosted.org（`uv` が Python を取得するときは、その配布元も）
+- 前提は Python 3.11.5 以上。`uv` があれば、足りない Python も `uv` が用意する。パッケージ名は `graphifyy`（末尾の `y` が2つ）。通信先は pypi.org と files.pythonhosted.org（`uv` が Python を取得するときは、その配布元も）
 - 版は、このスキルで動作を確かめたものに固定している。すでに入っている場合は、その版をそのまま使う。版を上げるときは、`references/cli_reference_ja.md` のコマンドを動かして確かめてから、各スキルの版番号を同時に直す
 - `graphify` が見つからないと出るときは、`~/.local/bin/graphify` で呼ぶ
 - セットアップできないとき（通信できない、使える Python が無いなど）は、理由を一言伝えて従来の調査にフォールバックする。同じ作業の中で何度も試さない
@@ -56,7 +56,7 @@ graphify update .
 
 - `graphify update .` は `extract` を先に実行しなくても動く。tree-sitter によるコード解析に加えて、Markdown の見出し構造とリンク参照もローカルで取り込む。`graph.json` / `GRAPH_REPORT.md` / `graph.html` が `graphify-out/` に出力される
 - コードだけを対象にしたい場合は `graphify extract . --code-only` を使う。Markdown などは対象外になり、`graph.json` だけが出力される。レポートと HTML が必要なら続けて `graphify cluster-only . --no-label` を実行する
-- 文書の意味的な関係（概念間のつながり）まで抽出する場合は、`--code-only` なしの `graphify extract .` が必要になる。APIキーが要り、文書の内容が外部に送られるため、承認を得てから実行する
+- 文書の意味的な関係（概念間のつながり）まで抽出する場合は、`--code-only` なしの `graphify extract .` が必要になる。APIキーが要り、文書の内容が外部に送られるため、承認を得てから実行する。`update` の出力に出る `/graphify --update` やAPIキー設定の案内にも、承認なしに従わない
 - 生成の前に、`graphify-out/` を手元の除外設定に入れる（`.gitignore` に既にあれば何もしない）
 
   ```bash
@@ -95,7 +95,7 @@ graphify god-nodes --top 10                            # 最も接続数の多�
 
 - `query` は言葉の一致で探す。日本語だけの質問は、英語のコードでは終了コード `4` になる。識別子などコード中の語を入れる。日本語の Markdown が多いリポジトリでは、関係の薄い見出しも混ざる
 - 関数のノード名は `finding()` のように末尾に `()` を含む。部分一致でも当たるものの、曖昧な場合は別のノードが選ばれることもある
-- 曖昧でも同一ファイル内の一致や近い一致の場合は、終了コード `0` のまま最上位の候補が選ばれる（`path` では標準エラーに `ambiguous` の警告が出ることがある）。終了コードだけで判断せず、`graphify explain` の Source で意図したノードかどうかを確かめる
+- 曖昧でも同一ファイル内の一致や近い一致の場合は、終了コード `0` のまま最上位の候補を選ぶ。`path` では標準エラーに `ambiguous` と警告することもある。終了コードだけで判断せず、`graphify explain` の Source で意図したノードかどうかを確かめる
 - `query` の予算は既定で約2000トークン。ノードが収まらないと切り詰められ、`TRUNCATED` と、全件に必要な `--budget` の値が出る。ノードがすべて収まるときはエッジを削らないため、予算を超えて出ることもある（実測で約5800トークン）。どちらの場合も、まず語を絞る
 - グラフに入らないファイルがある。`.cue`・`.csv`・`.yaml` のキーなどは対象外で、`.sql` は追加パッケージが要る。これらは Grep で調べる
 - `path` は同じファイル内の関数同士だと、ファイルノードを経由する `contains` の経路を返すことがある。`calls` / `imports` / `references` の経路だけを意味のある依存として読む

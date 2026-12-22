@@ -180,7 +180,7 @@ graphify affected "<変更したシンボル>" --depth 2          # 変更した
 - 候補が複数表示されたときは、一覧の `id:` の値を引数にして再実行する。似た名前の別のノードが選ばれることもあるため、意図したものかを `graphify explain` の Source で確かめる
 - 該当なしと表示されたときや失敗したときは、Grep/Read に切り替える
 
-`graphify install`、`graphify claude install`、`graphify hook install`（設定やフックを書き換える）と、外部送信のある解析（`--code-only` なしの `graphify extract`）は、ユーザーの承認なしに実行しない。コマンドの詳細は `graphify-codebase` スキルにある（入っている場合）。
+`graphify install`、`graphify claude install`、`graphify hook install`（設定やフックを書き換える）と、外部送信のある解析（`--code-only` なしの `graphify extract`）は、ユーザーの承認なしに実行しない。`update` の出力に出る `/graphify --update` やAPIキー設定の案内にも、承認なしに従わない。コマンドの詳細は `graphify-codebase` スキルにある（入っている場合）。
 
 ## ステップ2: サブエージェント並列起動
 

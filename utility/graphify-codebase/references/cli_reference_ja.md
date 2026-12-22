@@ -92,6 +92,6 @@ graphify --version
 
 ## 注意点
 
-- `graphify-out/` への書き込みはClaude Codeのプロンプトキャッシュを無効化し得る。導入時にユーザーの了承を得て `.claudeignore` に追加する
+- `graphify-out/` への書き込みはClaude Codeのプロンプトキャッシュを無効化し得る。ユーザーが望んだときに `.claudeignore` に追加する
 - クエリログ `~/.cache/graphify-queries.log` は、0.9.132 では既定で無効（環境変数で有効にした場合だけ質問文が残る）。古い版では既定で残る
 - ホスト版（Graphify Cloud）は対象外
