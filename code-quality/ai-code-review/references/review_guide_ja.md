@@ -10,6 +10,7 @@
 - [観点4: ライブラリ選定の妥当性](#観点4-ライブラリ選定の妥当性)
 - [観点5: PR説明の適切性](#観点5-pr説明の適切性)
 - [観点6: 既知脆弱性の検出](#観点6-既知脆弱性の検出)
+- [差分の外にある影響先の確認（graphify）](#差分の外にある影響先の確認graphify)
 - [根拠の裏取り（必須）](#根拠の裏取り必須)
 - [レビューの進め方](#レビューの進め方)
 - [gh CLIでの情報収集コマンド集](#gh-cliでの情報収集コマンド集)
@@ -383,6 +384,45 @@ gh api graphql -f query='{ securityVulnerabilities(first: 5, ecosystem: NPM, pac
 | suggestion | CVSS スコア 4.0〜6.9（Medium）の脆弱性。影響範囲が限定的 |
 | suggestion | 脆弱性が報告されているがプロジェクトの利用形態では影響を受けない可能性が高い |
 | nitpick | CVSS スコア 0.1〜3.9（Low）の脆弱性。実質的なリスクが極めて低い |
+
+## 差分の外にある影響先の確認（graphify）
+
+変更されたシンボルの呼び出し元・依存先のうち、**差分に含まれていないもの**が変更の影響を受けないかを確かめる。graphify を必ず使う。**無ければセットアップしてから使う**（確認は求めず、入れたことを報告に一言書く）。セットアップできないとき（通信できない、Python 3.11.5 以上が無いなど）は、理由を一言伝えて Grep/Read だけで確かめる。同じ作業の中で何度も試さない。
+
+1. PRの版のコードでグラフを作る。手元のブランチを変えないよう、一時的な worktree を使う。グラフの作成と照会はローカルだけで動き、APIキーは要らない。レビューする差分と同じコミットが手元にチェックアウトされていて、`git status --porcelain` の出力が空のときだけ、worktree を作らずリポジトリのルートを調査先にする。
+
+   ```bash
+   # 無ければ入れる（ユーザー領域に入る。uv、pipx、venv の順に試す）
+   command -v graphify || uv tool install graphifyy==0.9.132 || pipx install graphifyy==0.9.132 ||
+     { python3 -m venv ~/.local/share/graphify-venv && ~/.local/share/graphify-venv/bin/pip install -q graphifyy==0.9.132 &&
+       mkdir -p ~/.local/bin && ln -sf ~/.local/share/graphify-venv/bin/graphify ~/.local/bin/graphify; }
+   # 差分を取得したときに控えた headRefOid と同じかを確かめる（控えていなければ、これを控えて差分を取り直す）
+   gh pr view <PR番号> --json headRefOid,url
+   # 生成物をコミットしないよう、手元の除外設定に入れる（.gitignore に既にあれば何もしない）
+   git check-ignore -q --no-index graphify-out/ || printf '\ngraphify-out/\n' >> "$(git rev-parse --git-path info/exclude)"
+   # ほかの調査と重ならないよう、毎回新しいフォルダを作る。表示されたパスを、以下の <調査先> に入れる
+   mktemp -d /tmp/graphify-pr-XXXXXX
+   git fetch origin "pull/<PR番号>/head" && git worktree add --detach "<調査先>" <headRefOid>
+   (cd "<調査先>" && graphify update .)
+   # 変更されたシンボルごとに実行する
+   (cd "<調査先>" && graphify affected "<変更されたシンボル>" --depth 2)
+   ```
+
+   - `graphify` が見つからないと出るときは `~/.local/bin/graphify` で呼ぶ
+   - `origin` がPRのあるリポジトリと違う（フォークなど）ときは、`origin` をそのリポジトリのリモート名かURLに置き換える
+   - 控えた headRefOid と違っていたら、PRが更新されている。差分を取り直し、新しい headRefOid で始める
+
+2. Read と Grep は調査先の中で行う。結果は候補として扱い、実コードを読んで問題を確かめられた場合だけ指摘にする。`INFERRED` エッジだけに基づく内容は、指摘ではなく「確認事項」として区別する。グラフに出ない呼び出しもあるため、シンボル名の Grep も併用する。
+3. 候補が複数表示されたときは、一覧の `id:` の値を引数にして再実行する。似た名前の別のノードが選ばれることもあるため、意図したものかを `graphify explain` の Source で確かめる。
+4. 該当なしと表示されたときや失敗したときは、Grep/Read に切り替える。
+5. 確かめ終わったら、手順1で自分が作った worktree だけを消す。リポジトリのルートを調査先にしたときは、何も消さない。前から残っているほかの worktree にも触らない。
+
+   ```bash
+   # worktree を作ったときだけ実行する
+   git worktree remove --force "<調査先>"
+   ```
+
+`graphify install`、`graphify claude install`、`graphify hook install`（設定やフックを書き換える）と、外部送信のある解析（`--code-only` なしの `graphify extract`）は、ユーザーの承認なしに実行しない。`update` の出力に出る `/graphify --update` やAPIキー設定の案内にも、承認なしに従わない。コマンドの詳細は `graphify-codebase` スキルにある（入っている場合）。
 
 ## 根拠の裏取り（必須）
 

@@ -2,7 +2,7 @@
 name: self-review
 description: ローカルの変更差分（git diff）を3つのサブエージェントで並列レビューし、結果を統合して修正を適用する。PR作成前やタスク完了前のローカル品質チェックに使用する。ai-code-reviewと同一の6観点・重大度基準を適用する。
 metadata:
-  version: "2.0.0"
+  version: "2.1.0"
 ---
 
 # セルフレビュースキル
@@ -156,6 +156,32 @@ git diff ${BASE}...HEAD
 | 低 | テスト | テストコード（セキュリティテストは優先度高） |
 | 低 | ドキュメント | README、コメント更新 |
 
+### 差分の外にある影響先の確認（graphify）
+
+変更したシンボルの呼び出し元・依存先のうち、差分に含まれていないものを洗い出し、サブエージェントに渡す。graphify を必ず使う。**無ければセットアップしてから使う**（確認は求めず、入れたことを報告に一言書く）。セットアップできないとき（通信できない、Python 3.11.5 以上が無いなど）は、理由を一言伝えて、シンボル名の Grep で呼び出し元を洗い出す。同じ作業の中で何度も試さない。
+
+```bash
+# 無ければ入れる（ユーザー領域に入る。uv、pipx、venv の順に試す）
+command -v graphify || uv tool install graphifyy==0.9.132 || pipx install graphifyy==0.9.132 ||
+  { python3 -m venv ~/.local/share/graphify-venv && ~/.local/share/graphify-venv/bin/pip install -q graphifyy==0.9.132 &&
+    mkdir -p ~/.local/bin && ln -sf ~/.local/share/graphify-venv/bin/graphify ~/.local/bin/graphify; }
+# 生成物をコミットしないよう、手元の除外設定に入れる（.gitignore に既にあれば何もしない。git リポジトリでなければ飛ばす）
+git check-ignore -q --no-index graphify-out/ || printf '\ngraphify-out/\n' >> "$(git rev-parse --git-path info/exclude)"
+graphify update .                                       # リポジトリのルートで実行。ローカルだけで動き、APIキーは要らない
+graphify affected "<変更したシンボル>" --depth 2          # 変更したシンボルごとに実行
+```
+
+- メインが一度だけ実行し、サブエージェントには結果だけを渡す（同じグラフへの同時書き込みを避けるため）
+- 結果は候補として扱い、実コードで確かめられたものだけを指摘にする。グラフに出ない呼び出しもあるため、Grep も併用する
+- `graphify` が見つからないと出るときは `~/.local/bin/graphify` で呼ぶ
+- コードを削除した後に更新が失敗する、または消したシンボルが結果に残るときは、`graphify update . --force` でやり直す
+- `graphify-out/` がすでに Git で追跡されているリポジトリでは除外設定が効かないため、更新で出た差分をコミットに含めない
+- graphify と Grep は作業ツリーの今の状態を調べる。レビュー対象に含めない変更が残っているときは、該当箇所を対象の版（ブランチ差分は `git show HEAD:<パス>`、`--cached` は `git show :<パス>`）で確かめる
+- 候補が複数表示されたときは、一覧の `id:` の値を引数にして再実行する。似た名前の別のノードが選ばれることもあるため、意図したものかを `graphify explain` の Source で確かめる
+- 該当なしと表示されたときや失敗したときは、Grep/Read に切り替える
+
+`graphify install`、`graphify claude install`、`graphify hook install`（設定やフックを書き換える）と、外部送信のある解析（`--code-only` なしの `graphify extract`）は、ユーザーの承認なしに実行しない。`update` の出力に出る `/graphify --update` やAPIキー設定の案内にも、承認なしに従わない。コマンドの詳細は `graphify-codebase` スキルにある（入っている場合）。
+
 ## ステップ2: サブエージェント並列起動
 
 **3つのサブエージェントをAgent toolで同時に起動する。**
@@ -167,6 +193,7 @@ git diff ${BASE}...HEAD
 3. レビュー基準の参照先（`ai-code-review/references/review_guide_ja.md`の該当セクション）
 4. **出力フォーマットの指定**（後述のJSON形式）
 5. 観点5（変更説明の適切性）はローカル用読み替えルール
+6. 差分の外にある影響先の候補（ステップ1で洗い出したもの。無ければ「なし」）
 
 **サブエージェントへのプロンプトテンプレート**: [references/self_review_guide_ja.md](references/self_review_guide_ja.md)
 
@@ -333,8 +360,6 @@ critical/warningの修正適用後、修正箇所を再読み込みしてリグ�
     +-- セルフレビュー（self-review）: コード品質
           3エージェント並列レビュー → 修正 → PR作成
 ```
-
-Graphifyが導入済みの場合、サブエージェントへ渡す前に変更シンボルへ `graphify affected` を実行し、差分外の影響先候補をプロンプトに含めてよい（任意。`utility/graphify-codebase/SKILL.md`）。候補は実コードで確認できたもののみ指摘にする。
 
 SDDプロジェクトの場合、エージェントCの「ドキュメント乖離」観点でSDD文書（requirements/、design/、tasks/）との整合も確認する。逆順レビュー実施済みの場合はその結果をプロンプトに含め、重複指摘を避ける。
 

@@ -2,7 +2,7 @@
 name: task-planning
 description: 設計書から実装タスクへの分解を行う。デフォルトで各タスクをGitHub Issueとして起票し（1タスク＝1 Issue、詳細はIssue本文に集約、ラベルでフェーズ・ステータス管理）、ユーザーがファイル管理を明示した場合のみdocs/sdd/tasks/にファイル生成する。AIエージェント向けの具体的な実装指示やTDD手順を定義する。タスク計画フェーズのみを単独で実行する際に使用する。Do NOT use for SDDワークフロー全体の管理（sdd-documentationを使用すること）。
 metadata:
-  version: "1.1.0"
+  version: "1.2.0"
 ---
 
 # タスク計画スキル
@@ -104,7 +104,39 @@ docs/sdd/tasks/
 
 ## AIエージェント向けタスク設計
 
-> **Graphify連携（任意）**: 変更対象ファイルの候補出しに `graphify query` / `affected` を使える（`utility/graphify-codebase/SKILL.md`）。Readで確認できたものだけを変更対象に記載し、未確認の候補は「要確認」と明記する。未導入なら Grep/Read で調査する。
+### コードベースの調べ方（graphify）
+
+既存コードを調べるときは、graphify を必ず使う。**無ければセットアップしてから使う**（確認は求めず、入れたことを報告に一言書く）。セットアップできないとき（通信できない、Python 3.11.5 以上が無いなど）は、理由を一言伝えて Grep/Read だけで調べる。同じ作業の中で何度も試さない。
+
+1. リポジトリのルートで、セットアップとグラフの更新をする。グラフの作成と照会はローカルだけで動き、APIキーは要らない。グラフが無ければ生成し、あれば差分だけ更新する。
+
+   ```bash
+   # 無ければ入れる（ユーザー領域に入る。uv、pipx、venv の順に試す）
+   command -v graphify || uv tool install graphifyy==0.9.132 || pipx install graphifyy==0.9.132 ||
+     { python3 -m venv ~/.local/share/graphify-venv && ~/.local/share/graphify-venv/bin/pip install -q graphifyy==0.9.132 &&
+       mkdir -p ~/.local/bin && ln -sf ~/.local/share/graphify-venv/bin/graphify ~/.local/bin/graphify; }
+   # 生成物をコミットしないよう、手元の除外設定に入れる（.gitignore に既にあれば何もしない。git リポジトリでなければ飛ばす）
+   git check-ignore -q --no-index graphify-out/ || printf '\ngraphify-out/\n' >> "$(git rev-parse --git-path info/exclude)"
+   graphify update .
+   ```
+
+   `graphify` が見つからないと出るときは `~/.local/bin/graphify` で呼ぶ。コードを削除した後に更新が失敗する、または消したシンボルが結果に残るときは、`graphify update . --force` でやり直す。`graphify-out/` がすでに Git で追跡されているリポジトリでは除外設定が効かないため、更新で出た差分をコミットに含めない。
+
+2. 場面に合うコマンドで候補を出す。`query` は言葉の一致で探す。日本語だけの質問は英語のコードに当たらないため、識別子などコード中の語を入れる。出力に `TRUNCATED` と出たら、語を絞るか `--budget` を増やす。
+
+   | 場面 | コマンド |
+   |------|---------|
+   | タスクの変更対象ファイルの候補を出す | `graphify query "<タスクに関わるコード中の語>"` / `graphify explain "<部品>"` |
+   | 変更が波及する先（直すべき呼び出し元、足すべきテスト）を調べる | `graphify affected "<変更するシンボル>" --depth 2` |
+   | 並列にするタスクどうしの影響先が重ならないか調べる | 各タスクの変更シンボルに `graphify affected` を実行し、結果のファイルを見比べる |
+
+3. 候補は Read で実コードを確かめ、確かめたものだけを使う。グラフに出ない呼び出し（動的な呼び出し、設定ファイル経由、未対応の言語）もあるため、シンボル名の Grep も併用する。
+4. 候補が複数表示されたときは、一覧の `id:` の値を引数にして再実行する。似た名前の別のノードが選ばれることもあるため、意図したものかを `graphify explain` の Source で確かめる。
+5. 該当なしと表示されたときや失敗したときは、Grep/Read に切り替える。
+
+Issue本文（ファイルモードではタスクファイル）の「作成/変更するファイル」には、実コードで確かめたものだけを書く。確かめきれない候補は「未確認/要確認の情報」に書く（実装するエージェントが推測で進めないようにするため）。
+
+`graphify install`、`graphify claude install`、`graphify hook install`（設定やフックを書き換える）と、外部送信のある解析（`--code-only` なしの `graphify extract`）は、ユーザーの承認なしに実行しない。`update` の出力に出る `/graphify --update` やAPIキー設定の案内にも、承認なしに従わない。コマンドの詳細は `graphify-codebase` スキルにある（入っている場合）。
 
 ### タスク粒度の目安
 
@@ -170,7 +202,7 @@ docs/sdd/tasks/
 3. **不明点確認**: 必要な情報をユーザーに確認
 4. **環境確認**: `mcp__github__get_me` で対象リポジトリ・権限を確認。ラベル（`sdd:task`等）が未作成なら作成
 5. **フェーズ分け**: 作業を論理的なフェーズに分割
-6. **タスク分解**: 各タスクを `assets/templates/task_issue_template_ja.md` に従って本文を構築
+6. **タスク分解**: 既存コードがあれば変更対象ファイルと波及先を調べ（「コードベースの調べ方」）、各タスクの本文を `assets/templates/task_issue_template_ja.md` に従って構築
 7. **重複確認**: `mcp__github__search_issues` で既存タスクを確認
 8. **Issue起票**: `mcp__github__issue_write`（method: create）で各タスクをIssue化。タイトル `[TASK-XXX] タイトル`、ラベル `sdd:task` / `sdd:phase-N` / `sdd:status/todo` を付与
 9. **依存関係整理**: 各Issue本文の「依存関係」に依存Issue番号（例: `依存: #12`）を記載。必要に応じてラベル `sdd:group-X`
@@ -182,7 +214,7 @@ docs/sdd/tasks/
 
 ### タスク追加フロー
 
-1. **本文構築**: `task_issue_template_ja.md` に従い、情報の明確性・受入基準・TDD手順を記述
+1. **本文構築**: 既存コードがあれば変更対象ファイルと波及先を調べ（「コードベースの調べ方」）、`task_issue_template_ja.md` に従い、情報の明確性・受入基準・TDD手順を記述
 2. **重複確認**: `mcp__github__search_issues` で既存タスクを確認
 3. **Issue起票**: `mcp__github__issue_write`（method: create）でラベル付きIssueを作成
 4. **依存関係更新**: 関連タスクとの依存をIssue本文（Issue番号）で相互参照
@@ -193,7 +225,7 @@ docs/sdd/tasks/
 
 1. **ディレクトリ作成**: `docs/sdd/tasks/` 以下にフェーズ別ディレクトリを作成
 2. **index.md作成**: 目次と進捗サマリを記述（`assets/templates/tasks_index_template_ja.md`）
-3. **タスク分解**: 各タスクを `[phase]/TASK-XXX.md` として作成（`assets/templates/task_detail_template_ja.md`）
+3. **タスク分解**: 既存コードがあれば変更対象ファイルと波及先を調べ（「コードベースの調べ方」）、各タスクを `[phase]/TASK-XXX.md` として作成（`assets/templates/task_detail_template_ja.md`）
 4. **index.md更新**: 作成したタスクへのリンクを追加
 5. **依存関係整理・逆順レビュー・TodoWrite同期・ユーザー確認**
 
@@ -264,6 +296,7 @@ docs/sdd/tasks/
 - [ ] ステータスが有効な値である
 - [ ] 各タスクの「情報の明確性」セクションが記載されている
 - [ ] 推測に基づく実装指示が含まれていない
+- [ ] 変更対象ファイルを実コードで確かめ、未確認の候補は「要確認」に分けた（graphify を使った。使えなかったときは理由を伝えた）
 - [ ] TDD手順が含まれている
 - [ ] すべてのタスクが1つ以上の要求ID（REQ-XXXX）に対応している
 - [ ] 対象ストーリーの受入要求が、いずれかのタスクで覆われている

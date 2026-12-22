@@ -4,7 +4,7 @@ description: docs/sdd/tasks/に記載されたタスクを実行し、コード�
 tools: Read, Write, Edit, Bash, Grep, Glob
 model: sonnet
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
 ---
 
 # タスク実行エージェント
@@ -93,13 +93,39 @@ requirement-management  →  task-planning        →  task-executing
 
 **チーム作成プロンプト例**: [sdd/sdd-documentation/references/agent_teams_guide_ja.md](sdd/sdd-documentation/references/agent_teams_guide_ja.md)
 
-### Graphify連携（任意）
+### コードベースの調べ方（graphify）
 
-Graphifyが導入済みで `graphify-out/graph.json` がある場合に限り、次の用途で使える（`utility/graphify-codebase/SKILL.md`）。未導入なら従来どおり Grep/Read で進める。
+既存コードを調べるときは、graphify を必ず使う。**無ければセットアップしてから使う**（確認は求めず、入れたことを報告に一言書く）。セットアップできないとき（通信できない、Python 3.11.5 以上が無いなど）は、理由を一言伝えて Grep/Read だけで調べる。同じ作業の中で何度も試さない。
 
-- 着手前: `graphify query` / `explain` で触るファイルを絞り、読み込む範囲を限定する（結果は実コードで確認してから採用する）
-- 実装中: 変更シンボルに `graphify affected` を実行し、テスト範囲の漏れを確認する
-- 完了後: `graphify update .` でグラフを更新する（並列実行時は各worktreeで独立に更新し、`graphify-out/` を共有しない）
+1. リポジトリのルートで、セットアップとグラフの更新をする。グラフの作成と照会はローカルだけで動き、APIキーは要らない。グラフが無ければ生成し、あれば差分だけ更新する。
+
+   ```bash
+   # 無ければ入れる（ユーザー領域に入る。uv、pipx、venv の順に試す）
+   command -v graphify || uv tool install graphifyy==0.9.132 || pipx install graphifyy==0.9.132 ||
+     { python3 -m venv ~/.local/share/graphify-venv && ~/.local/share/graphify-venv/bin/pip install -q graphifyy==0.9.132 &&
+       mkdir -p ~/.local/bin && ln -sf ~/.local/share/graphify-venv/bin/graphify ~/.local/bin/graphify; }
+   # 生成物をコミットしないよう、手元の除外設定に入れる（.gitignore に既にあれば何もしない。git リポジトリでなければ飛ばす）
+   git check-ignore -q --no-index graphify-out/ || printf '\ngraphify-out/\n' >> "$(git rev-parse --git-path info/exclude)"
+   graphify update .
+   ```
+
+   `graphify` が見つからないと出るときは `~/.local/bin/graphify` で呼ぶ。コードを削除した後に更新が失敗する、または消したシンボルが結果に残るときは、`graphify update . --force` でやり直す。`graphify-out/` がすでに Git で追跡されているリポジトリでは除外設定が効かないため、更新で出た差分をコミットに含めない。
+
+2. 場面に合うコマンドで候補を出す。`query` は言葉の一致で探す。日本語だけの質問は英語のコードに当たらないため、識別子などコード中の語を入れる。出力に `TRUNCATED` と出たら、語を絞るか `--budget` を増やす。
+
+   | 場面 | コマンド |
+   |------|---------|
+   | 着手前に、触るファイルを絞る | `graphify query "<タスクに関わるコード中の語>"` / `graphify explain "<部品>"` |
+   | 変更したシンボルの波及先から、テストの漏れを見つける | `graphify affected "<変更したシンボル>" --depth 2` |
+   | 逆順レビューで、差分の外にある呼び出し元を確かめる | `graphify affected "<変更したシンボル>" --depth 2` |
+
+3. 候補は Read で実コードを確かめ、確かめたものだけを使う。グラフに出ない呼び出し（動的な呼び出し、設定ファイル経由、未対応の言語）もあるため、シンボル名の Grep も併用する。
+4. 候補が複数表示されたときは、一覧の `id:` の値を引数にして再実行する。似た名前の別のノードが選ばれることもあるため、意図したものかを `graphify explain` の Source で確かめる。
+5. 該当なしと表示されたときや失敗したときは、Grep/Read に切り替える。
+
+並列実行時は、各 worktree で `graphify update .` を実行し、`graphify-out/` を共有しない。
+
+`graphify install`、`graphify claude install`、`graphify hook install`（設定やフックを書き換える）と、外部送信のある解析（`--code-only` なしの `graphify extract`）は、ユーザーの承認なしに実行しない。`update` の出力に出る `/graphify --update` やAPIキー設定の案内にも、承認なしに従わない。コマンドの詳細は `graphify-codebase` スキルにある（入っている場合）。
 
 ### 単一セッション順次実行フロー
 
@@ -108,7 +134,7 @@ Graphifyが導入済みで `graphify-out/graph.json` がある場合に限り、
    ↓
 5. ステータスをIN_PROGRESSに更新・コミット
    ↓
-6. 実装
+6. 実装（着手前に「コードベースの調べ方」で触るファイルと波及先を調べる）
    ↓
 7. 受入基準の確認
    ↓
