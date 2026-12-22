@@ -15,7 +15,7 @@
 
 ```text
 1. generated/traceability.md から実装対象の要求IDを選ぶ
-2. 触る箇所と波及範囲を調べ（SKILL.md の「コードベースの調べ方」。graphify が入っていれば必ず使う）、
+2. 触る箇所と波及範囲を調べ（SKILL.md の「コードベースの調べ方」。graphify を必ず使う）、
    設計を検討する（データ構造、API、処理フロー、代替案の比較）
 3. PR本文に設計ノートを書く（assets/templates/pr_design_note_template_ja.md）
 4. テストを書く。テスト名に要求IDを含める（例: test_REQ_0002_login_latency）

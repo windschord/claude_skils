@@ -387,11 +387,15 @@ gh api graphql -f query='{ securityVulnerabilities(first: 5, ecosystem: NPM, pac
 
 ## 差分の外にある影響先の確認（graphify）
 
-変更されたシンボルの呼び出し元・依存先のうち、**差分に含まれていないもの**が変更の影響を受けないかを確かめる。最初に `command -v graphify` を実行する。**入っていれば必ず使う。** 無ければ Grep/Read だけで確かめる（導入は勧めず、作業も止めない）。
+変更されたシンボルの呼び出し元・依存先のうち、**差分に含まれていないもの**が変更の影響を受けないかを確かめる。graphify を必ず使う。**無ければセットアップしてから使う**（確認は求めず、入れたことを報告に一言書く）。セットアップできないとき（通信できない、Python 3.11.5 以上が無いなど）は、理由を一言伝えて Grep/Read だけで確かめる。同じ作業の中で何度も試さない。
 
-1. PRの版のコードでグラフを作る。手元のブランチを変えないよう、一時的な worktree を使う。ローカルだけで動き、APIキーは要らない。レビューする差分と同じコミットが手元にチェックアウトされていて、`git status --porcelain` の出力が空のときだけ、worktree を作らずリポジトリのルートを調査先にする。
+1. PRの版のコードでグラフを作る。手元のブランチを変えないよう、一時的な worktree を使う。グラフの作成と照会はローカルだけで動き、APIキーは要らない。レビューする差分と同じコミットが手元にチェックアウトされていて、`git status --porcelain` の出力が空のときだけ、worktree を作らずリポジトリのルートを調査先にする。
 
    ```bash
+   # 無ければ入れる（ユーザー領域に入る。uv、pipx、venv の順に試す）
+   command -v graphify || uv tool install graphifyy==0.9.132 || pipx install graphifyy==0.9.132 ||
+     { python3 -m venv ~/.local/share/graphify-venv && ~/.local/share/graphify-venv/bin/pip install -q graphifyy==0.9.132 &&
+       mkdir -p ~/.local/bin && ln -sf ~/.local/share/graphify-venv/bin/graphify ~/.local/bin/graphify; }
    # 差分を取得したときに控えた headRefOid と同じかを確かめる（控えていなければ、これを控えて差分を取り直す）
    gh pr view <PR番号> --json headRefOid,url
    # 生成物をコミットしないよう、手元の除外設定に入れる（.gitignore に既にあれば何もしない）
@@ -404,11 +408,12 @@ gh api graphql -f query='{ securityVulnerabilities(first: 5, ecosystem: NPM, pac
    (cd "<調査先>" && graphify affected "<変更されたシンボル>" --depth 2)
    ```
 
+   - `graphify` が見つからないと出るときは `~/.local/bin/graphify` で呼ぶ
    - `origin` がPRのあるリポジトリと違う（フォークなど）ときは、`origin` をそのリポジトリのリモート名かURLに置き換える
    - 控えた headRefOid と違っていたら、PRが更新されている。差分を取り直し、新しい headRefOid で始める
 
 2. Read と Grep は調査先の中で行う。結果は候補として扱い、実コードを読んで問題を確かめられた場合だけ指摘にする。`INFERRED` エッジだけに基づく内容は、指摘ではなく「確認事項」として区別する。グラフに出ない呼び出しもあるため、シンボル名の Grep も併用する。
-3. 候補が複数表示されたときは、一覧に出た表記をそのまま引数にして再実行し、通らなければ Grep/Read に切り替える。`ambiguous` の警告が出たら、選ばれたノードが意図したものか確かめる（関数は `name()` の形で登録される）。
+3. 候補が複数表示されたときは、一覧の `id:` の値を引数にして再実行する。似た名前の別のノードが選ばれることもあるため、意図したものかを `graphify explain` の Source で確かめる。
 4. 該当なしと表示されたときや失敗したときは、Grep/Read に切り替える。
 5. 確かめ終わったら、手順1で自分が作った worktree だけを消す。リポジトリのルートを調査先にしたときは、何も消さない。前から残っているほかの worktree にも触らない。
 
@@ -417,7 +422,7 @@ gh api graphql -f query='{ securityVulnerabilities(first: 5, ecosystem: NPM, pac
    git worktree remove --force "<調査先>"
    ```
 
-graphify の導入、`graphify claude install`、`graphify hook install`、外部送信のある解析（`--code-only` なしの `graphify extract`）は、ユーザーの承認なしに実行しない。コマンドの詳細は `graphify-codebase` スキルにある（入っている場合）。
+`graphify install`、`graphify claude install`、`graphify hook install`（設定やフックを書き換える）と、外部送信のある解析（`--code-only` なしの `graphify extract`）は、ユーザーの承認なしに実行しない。コマンドの詳細は `graphify-codebase` スキルにある（入っている場合）。
 
 ## 根拠の裏取り（必須）
 

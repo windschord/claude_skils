@@ -1,6 +1,6 @@
 ---
 name: graphify-codebase
-description: Graphify（コードベースをナレッジグラフ化するCLI）を導入・更新・照会し、SDDの要求管理・タスク計画・設計・実装・レビュー・トラブルシューティングで影響範囲や依存関係の調査に使う。既存コードの構造把握、変更の波及範囲の特定、2要素間の経路追跡が必要な場合に使用する。Graphifyが入っていれば必ず使い、無い環境では従来の調査手順（Grep/Read）で進める。Do NOT use for 要求の整合性検証（requirement-managementのreqctl.pyを使用すること）。
+description: Graphify（コードベースをナレッジグラフ化するCLI）を導入・更新・照会し、SDDの要求管理・タスク計画・設計・実装・レビュー・トラブルシューティングで影響範囲や依存関係の調査に使う。既存コードの構造把握、変更の波及範囲の特定、2要素間の経路追跡が必要な場合に使用する。Graphifyが無ければセットアップして使い、セットアップできない環境では従来の調査手順（Grep/Read）で進める。Do NOT use for 要求の整合性検証（requirement-managementのreqctl.pyを使用すること）。
 metadata:
   version: "1.1.0"
 ---
@@ -11,10 +11,10 @@ metadata:
 
 ## 重要な原則
 
-1. **入っていれば必ず使い、無ければ従来の調査で進める**: 既存コードの調査では、最初に `command -v graphify` で確かめる。未導入や生成・更新の失敗のときは Grep/Glob/Read で調査し、Graphifyが無いことで作業を止めない
+1. **必ず使い、無ければセットアップする**: 既存コードの調査では、無ければステップ1の手順で入れてから使う。確認は求めず、入れたことを報告に一言書く。セットアップや生成・更新に失敗したときは、理由を一言伝えて Grep/Glob/Read で調査し、Graphifyが無いことで作業を止めない
 2. **グラフは仮説、コードが正**: `INFERRED`（推論）エッジは裏付けではなく調査の手がかり。設計判断・指摘・修正の根拠にする前に、必ず該当コードを読んで確認する
-3. **導入はユーザー承認のうえで行う**: `graphify claude install` は CLAUDE.md の書き換えとフック（PreToolUse）を追加する。承認なしに実行しない
-4. **生成物はコミットしない**: `graphify-out/` は派生物。調査のついでに `.gitignore` を書き換えると作業中のPRに無関係な差分が混ざるため、手元の除外設定（`.git/info/exclude`）に入れる。`.gitignore` と `.claudeignore` への追加（後者は書き込みでプロンプトキャッシュが無効化されるのを防ぐ）は、Graphifyの導入としてユーザーが望んだときに行う
+3. **設定やフックの書き換えは承認のうえで行う**: 自動で行ってよいのは、CLI本体をユーザー領域に入れることだけ。`graphify install`（スキルの配置）、`graphify claude install`（CLAUDE.md の書き換えとフックの追加）、`graphify hook install`（gitフックの書き換え）は、承認なしに実行しない
+4. **生成物はコミットしない**: `graphify-out/` は派生物。調査のついでに `.gitignore` を書き換えると作業中のPRに無関係な差分が混ざるため、手元の除外設定（`.git/info/exclude`）に入れる。`.gitignore` と `.claudeignore` への追加（後者は書き込みでプロンプトキャッシュが無効化されるのを防ぐ）は、ユーザーが望んだときに行う
 5. **外部送信の範囲を意識する**: コード（AST解析）はローカルで処理されるが、ドキュメント・画像等の意味的解析は設定したモデル／APIキー経由で外部に送られる。機密リポジトリでは `--code-only` を既定にする
 
 ## このスキルを使用する場面
@@ -32,26 +32,24 @@ metadata:
 
 ## ワークフロー
 
-### ステップ1: 利用可否の判定
+### ステップ1: セットアップ
 
 ```bash
-command -v graphify          # 導入済みか
-ls graphify-out/graph.json   # グラフが生成済みか
+# 無ければ入れる（ユーザー領域に入る。uv、pipx、venv の順に試す）
+command -v graphify || uv tool install graphifyy==0.9.132 || pipx install graphifyy==0.9.132 ||
+  { python3 -m venv ~/.local/share/graphify-venv && ~/.local/share/graphify-venv/bin/pip install -q graphifyy==0.9.132 &&
+    mkdir -p ~/.local/bin && ln -sf ~/.local/share/graphify-venv/bin/graphify ~/.local/bin/graphify; }
 ```
 
-| 状態 | 対応 |
-|------|------|
-| 導入済み・グラフあり | ステップ3（更新）へ |
-| 導入済み・グラフなし | ステップ2（生成）へ |
-| 未導入（ほかの作業の途中で調べるとき） | 導入の可否は聞かず、**従来の調査にフォールバック**して終了 |
-| 未導入（ユーザーがGraphifyの導入や利用を求めたとき） | 導入するものを示して承認を得てから、ステップ2へ。承認がなければ従来の調査で進める |
+- 前提は Python 3.11.5 以上。`uv` があれば、足りない Python も `uv` が用意する。パッケージ名は graphifyy（yが2つ）。通信先は pypi.org と files.pythonhosted.org（`uv` が Python を取得するときは、その配布元も）
+- 版は、このスキルで動作を確かめたものに固定している。すでに入っている場合は、その版をそのまま使う。版を上げるときは、`references/cli_reference_ja.md` のコマンドを動かして確かめてから、各スキルの版番号を同時に直す
+- `graphify` が見つからないと出るときは、`~/.local/bin/graphify` で呼ぶ
+- セットアップできないとき（通信できない、使える Python が無いなど）は、理由を一言伝えて従来の調査にフォールバックする。同じ作業の中で何度も試さない
+- クラウド環境では、セッションの中で入れたものは次の新しいセッションに残らない。毎回数秒で入るため、そのまま使ってよい。残したい場合は、ユーザーが環境のセットアップスクリプトに `uv tool install graphifyy==0.9.132` を書く
 
-### ステップ2: 導入とグラフ生成（初回のみ）
+### ステップ2: グラフの生成（初回のみ）
 
 ```bash
-# 前提: Python 3.10+ と uv（または pipx）。パッケージ名は graphifyy（yが2つ）
-uv tool install graphifyy
-
 # 初回生成（APIキー不要・ローカル完結）。ステップ3の更新コマンドと同じ
 graphify update .
 ```
@@ -84,20 +82,22 @@ graphify update .
 ### ステップ4: 照会
 
 ```bash
-graphify query "認証トークンの検証はどこで行われるか"   # 質問に関連する部分グラフ
+graphify query "token validate session"                # 語に関連する部分グラフ
 graphify explain "TokenValidator"                      # ノードと隣接ノードの説明
 graphify path "LoginController" "UserRepository"       # 2ノード間の最短経路
 graphify affected "UserRepository" --depth 2           # 逆方向探索: 変更の波及先
 graphify god-nodes --top 10                            # 最も接続数の多いハブ
 ```
 
-終了コード: `0`=回答あり / `3`=同じ名前が複数のファイルに存在し曖昧（候補が列挙される。一覧に出た表記をそのまま引数にして再実行し、通らなければ Grep/Read に切り替える）/ `4`=該当ノードなし（Grep にフォールバック）。
+終了コード: `0`=回答あり / `3`=同じ名前が複数のファイルに存在し曖昧（候補が列挙される。一覧の `id:` の値を引数にして再実行する）/ `4`=該当ノードなし（Grep にフォールバック）。
 
-実行して分かった注意点（graphify 0.9.92、本リポジトリで確認）:
+実行して分かった注意点（graphify 0.9.92 と 0.9.132 で確認）:
 
+- `query` は言葉の一致で探す。日本語だけの質問は、英語のコードでは終了コード `4` になる。識別子などコード中の語を入れる。日本語の Markdown が多いリポジトリでは、関係の薄い見出しも混ざる
 - 関数のノード名は `finding()` のように末尾に `()` を含む。部分一致でも当たるものの、曖昧な場合は別のノードが選ばれることもある
-- 曖昧でも同一ファイル内の一致や近い一致の場合は、終了コード `0` のまま最上位の候補が選ばれ、標準エラーに `warning: source match was ambiguous` と出る。終了コードだけでなく警告も確認し、意図したノードかどうかを確かめる
-- `query` はノードがすべて収まる場合にエッジを削らないため、既定の2000トークンを超えることがある（実測で約6900トークン）。質問を絞るか `--seed` / `--context` で範囲を狭める
+- 曖昧でも同一ファイル内の一致や近い一致の場合は、終了コード `0` のまま最上位の候補が選ばれる（`path` では標準エラーに `ambiguous` の警告が出ることがある）。終了コードだけで判断せず、`graphify explain` の Source で意図したノードかどうかを確かめる
+- `query` の予算は既定で約2000トークン。ノードが収まらないと切り詰められ、`TRUNCATED` と、全件に必要な `--budget` の値が出る。ノードがすべて収まるときはエッジを削らないため、予算を超えて出ることもある（実測で約5800トークン）。どちらの場合も、まず語を絞る
+- グラフに入らないファイルがある。`.cue`・`.csv`・`.yaml` のキーなどは対象外で、`.sql` は追加パッケージが要る。これらは Grep で調べる
 - `path` は同じファイル内の関数同士だと、ファイルノードを経由する `contains` の経路を返すことがある。`calls` / `imports` / `references` の経路だけを意味のある依存として読む
 
 全コマンドの詳細は `references/cli_reference_ja.md` を参照。
@@ -120,13 +120,14 @@ graphify save-result --question "..." --answer "..." --nodes A B --outcome corre
 
 - グラフの結果だけを根拠にした設計判断・レビュー指摘・修正（必ず実コードで確認する）
 - `INFERRED` エッジを `EXTRACTED`（ソースに明示された関係）と同等に扱うこと
-- 承認なしの `graphify claude install` / `graphify hook install`（CLAUDE.md・フック・gitフックを書き換える）
+- 承認なしの `graphify install` / `graphify claude install` / `graphify hook install`（スキルの配置、CLAUDE.md・フック・gitフックの書き換え）
 - 機密リポジトリで、意味的解析（`--code-only` なし）を承認なしに実行すること
 - `graphify-out/` のコミット、およびグラフが古いまま結果を鵜呑みにすること
 
 ## プライバシーに関する注意
 
-- クエリログが `~/.cache/graphify-queries.log` に記録される。質問文に機密情報を含めない。無効化の方法は Graphify の公式ドキュメントで確認する
+- `update` と照会は通信しない（0.9.132 で、ネットワークを切った状態での動作と、接続が0件であることを確認）
+- クエリログは 0.9.132 では既定で無効。環境変数 `GRAPHIFY_QUERY_LOG_ENABLE=1` などで有効にすると `~/.cache/graphify-queries.log` に質問文が残る。古い版では既定で記録されるため、質問文に機密情報を含めない
 - 有料のホスト版（Graphify Cloud）はこのスキルの対象外。ローカルCLIのみを前提とする
 
 ## フォールバック
@@ -143,7 +144,7 @@ Graphifyを使えない場合、同じ目的を次の手段で代替する。
 ## 進捗の可視化
 
 ```text
-[graphify-codebase] ステップ 1/5: 利用可否を判定中...
+[graphify-codebase] ステップ 1/5: セットアップを確認中...
 [graphify-codebase] ステップ 3/5: グラフを差分更新中...
 [graphify-codebase] ステップ 4/5: query を実行中...
 [graphify-codebase] 完了: 候補ファイル N 件を特定（実コードで確認済み M 件）

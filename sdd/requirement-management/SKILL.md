@@ -73,34 +73,38 @@ python3 scripts/reqctl.py version                      # このスクリプト�
 
 ## コードベースの調べ方（graphify）
 
-既存コードを調べるときは、最初に `command -v graphify` を実行する。**入っていれば必ず使う。** 無ければ Grep/Read だけで調べる（導入は勧めず、作業も止めない）。
+既存コードを調べるときは、graphify を必ず使う。**無ければセットアップしてから使う**（確認は求めず、入れたことを報告に一言書く）。セットアップできないとき（通信できない、Python 3.11.5 以上が無いなど）は、理由を一言伝えて Grep/Read だけで調べる。同じ作業の中で何度も試さない。
 
-1. リポジトリのルートでグラフを最新にする。ローカルだけで動き、APIキーは要らない。グラフが無ければ生成し、あれば差分だけ更新する。
+1. リポジトリのルートで、セットアップとグラフの更新をする。グラフの作成と照会はローカルだけで動き、APIキーは要らない。グラフが無ければ生成し、あれば差分だけ更新する。
 
    ```bash
+   # 無ければ入れる（ユーザー領域に入る。uv、pipx、venv の順に試す）
+   command -v graphify || uv tool install graphifyy==0.9.132 || pipx install graphifyy==0.9.132 ||
+     { python3 -m venv ~/.local/share/graphify-venv && ~/.local/share/graphify-venv/bin/pip install -q graphifyy==0.9.132 &&
+       mkdir -p ~/.local/bin && ln -sf ~/.local/share/graphify-venv/bin/graphify ~/.local/bin/graphify; }
    # 生成物をコミットしないよう、手元の除外設定に入れる（.gitignore に既にあれば何もしない。git リポジトリでなければ飛ばす）
    git check-ignore -q --no-index graphify-out/ || printf '\ngraphify-out/\n' >> "$(git rev-parse --git-path info/exclude)"
    graphify update .
    ```
 
-   コードを削除した後に更新が失敗する、または消したシンボルが結果に残るときは、`graphify update . --force` でやり直す。`graphify-out/` がすでに Git で追跡されているリポジトリでは除外設定が効かないため、更新で出た差分をコミットに含めない。
+   `graphify` が見つからないと出るときは `~/.local/bin/graphify` で呼ぶ。コードを削除した後に更新が失敗する、または消したシンボルが結果に残るときは、`graphify update . --force` でやり直す。`graphify-out/` がすでに Git で追跡されているリポジトリでは除外設定が効かないため、更新で出た差分をコミットに含めない。
 
-2. 場面に合うコマンドで候補を出す。
+2. 場面に合うコマンドで候補を出す。`query` は言葉の一致で探す。日本語だけの質問は英語のコードに当たらないため、識別子などコード中の語を入れる。出力に `TRUNCATED` と出たら、語を絞るか `--budget` を増やす。
 
    | 場面 | コマンド |
    |------|---------|
    | 既存コードから要求を起こす（既存リポジトリへの導入） | `graphify god-nodes --top 10` で主要な部品をつかみ、`graphify explain "<部品>"` で周辺を見る |
-   | 要求を追加する前に、近い動きがすでに実装されていないか調べる | `graphify query "<要求の主題>"` |
+   | 要求を追加する前に、近い動きがすでに実装されていないか調べる | `graphify query "<要求に関わるコード中の語>"` |
    | 要求の変更・廃止で影響するコードを調べる | 要求IDの Grep で実装している関数を見つけ、`graphify affected "<関数>" --depth 2` |
-   | 実装時の設計で、触る箇所と波及範囲を調べる | `graphify query "<要求の主題>"` / `graphify affected "<変更するシンボル>" --depth 2` |
+   | 実装時の設計で、触る箇所と波及範囲を調べる | `graphify query "<要求に関わるコード中の語>"` / `graphify affected "<変更するシンボル>" --depth 2` |
 
 3. 候補は Read で実コードを確かめ、確かめたものだけを使う。グラフに出ない呼び出し（動的な呼び出し、設定ファイル経由、未対応の言語）もあるため、シンボル名の Grep も併用する。
-4. 候補が複数表示されたときは、一覧に出た表記をそのまま引数にして再実行し、通らなければ Grep/Read に切り替える。`ambiguous` の警告が出たら、選ばれたノードが意図したものか確かめる（関数は `name()` の形で登録される）。
+4. 候補が複数表示されたときは、一覧の `id:` の値を引数にして再実行する。似た名前の別のノードが選ばれることもあるため、意図したものかを `graphify explain` の Source で確かめる。
 5. 該当なしと表示されたときや失敗したときは、Grep/Read に切り替える。
 
 `reqctl.py impact` は要求どうしの影響を、graphify はコードの影響を扱う。要求の変更・廃止では両方を使う。graphify の結果を、要求の矛盾の検査や `trace` の代わりにはしない。
 
-graphify の導入、`graphify claude install`、`graphify hook install`、外部送信のある解析（`--code-only` なしの `graphify extract`）は、ユーザーの承認なしに実行しない。コマンドの詳細は `graphify-codebase` スキルにある（入っている場合）。
+`graphify install`、`graphify claude install`、`graphify hook install`（設定やフックを書き換える）と、外部送信のある解析（`--code-only` なしの `graphify extract`）は、ユーザーの承認なしに実行しない。コマンドの詳細は `graphify-codebase` スキルにある（入っている場合）。
 
 ## ワークフロー
 

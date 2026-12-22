@@ -171,7 +171,7 @@ SDDフェーズ          並列処理          条件・トリガー            
 
 **Agent tool呼び出しパターン**:
 
-1つのメッセージ内で複数のAgent toolを同時に呼び出すことで並列実行する。
+1つのメッセージ内で複数のAgent toolを同時に呼び出すことで並列実行する。既存コードを調べるタスクがあるときは、起動の前に親が graphify をセットアップしておく（手順は SKILL.md の「コードベースの調べ方」。同時に何度も入れるのを避けるため）。
 
 > **タスク詳細の出所**: Issueモード（デフォルト）ではタスク詳細はGitHub Issue本文。プロンプトには「タスク: #<Issue番号>」＋Issue本文全文を貼り付ける。ファイルモードでは下記のようにタスクファイルパス＋内容を貼り付ける。
 
@@ -192,11 +192,11 @@ SDDフェーズ          並列処理          条件・トリガー            
     - タスクファイルのTDD手順に従う
     - 受入基準をすべて満たす
     - テストを実装し、すべて通過させる
-    - 既存コードの調査では、最初に `command -v graphify` を実行する。入っていれば必ず使い、無ければ Grep/Read で調べる
+    - 既存コードの調査では graphify を必ず使う（親がセットアップ済み。`graphify` が見つからなければ `~/.local/bin/graphify` で呼び、それも無ければ Grep/Read で調べる）
       1. この worktree のルートで次を実行する
          git check-ignore -q --no-index graphify-out/ || printf '\ngraphify-out/\n' >> "$(git rev-parse --git-path info/exclude)"
          graphify update .
-      2. `graphify query "<タスクの主題>"` で触るファイルを、`graphify affected "<変更したシンボル>" --depth 2` で波及先とテストの漏れを調べる
+      2. `graphify query "<タスクに関わるコード中の語>"` で触るファイルを、`graphify affected "<変更したシンボル>" --depth 2` で波及先とテストの漏れを調べる
       3. 結果は実コードで確かめてから使う。失敗や該当なしのときは Grep/Read に切り替える。`graphify-out/` はコミットしない
     - 完了後にコミットを作成（メッセージ: feat(auth): implement login endpoint [TASK-001]）
 

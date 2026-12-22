@@ -57,7 +57,7 @@ python3 scripts/reqctl.py generate                 # 生成物更新
 
 ```text
 1. impact <ID> を実行し、被依存要求・ストーリー・テストを把握する
-   - 実装済みの要求なら、影響するコードも調べる（SKILL.md の「コードベースの調べ方」。graphify が入っていれば必ず使う）
+   - 実装済みの要求なら、影響するコードも調べる（SKILL.md の「コードベースの調べ方」。graphify を必ず使う）
 2. 変更提案レポートを作成する（assets/templates/change_proposal_template_ja.md）
 3. ★ ユーザー承認 ★
 4. 正（CUEありは `spec/`、なしはYAML）を更新する。CUEありは `cue export` で YAML を再生成する。理由が変わったなら rationale.why も更新する
