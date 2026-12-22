@@ -194,7 +194,7 @@ SDDフェーズ          並列処理          条件・トリガー            
     - テストを実装し、すべて通過させる
     - 既存コードの調査では、最初に `command -v graphify` を実行する。入っていれば必ず使い、無ければ Grep/Read で調べる
       1. この worktree のルートで次を実行する
-         git check-ignore -q graphify-out/ || echo 'graphify-out/' >> "$(git rev-parse --git-path info/exclude)"
+         git check-ignore -q graphify-out/ || printf '\ngraphify-out/\n' >> "$(git rev-parse --git-path info/exclude)"
          graphify update .
       2. `graphify query "<タスクの主題>"` で触るファイルを、`graphify affected "<変更したシンボル>" --depth 2` で波及先とテストの漏れを調べる
       3. 結果は実コードで確かめてから使う。失敗や該当なしのときは Grep/Read に切り替える。`graphify-out/` はコミットしない

@@ -389,24 +389,31 @@ gh api graphql -f query='{ securityVulnerabilities(first: 5, ecosystem: NPM, pac
 
 変更されたシンボルの呼び出し元・依存先のうち、**差分に含まれていないもの**が変更の影響を受けないかを確かめる。最初に `command -v graphify` を実行する。**入っていれば必ず使う。** 無ければ Grep/Read だけで確かめる（導入は勧めず、作業も止めない）。
 
-1. PRの版のコードでグラフを作る。手元のブランチを変えないよう、一時的な worktree を使う。ローカルだけで動き、APIキーは要らない。PRの版がすでに手元にチェックアウトされていれば、worktree を作らずリポジトリのルートで実行する。同じフォルダが前回から残っていれば、先に手順5で消す。
+1. PRの版のコードでグラフを作る。手元のブランチを変えないよう、一時的な worktree を使う。ローカルだけで動き、APIキーは要らない。レビューする差分と同じコミットがすでに手元にチェックアウトされていれば、worktree を作らずリポジトリのルートを調査先にする。
 
    ```bash
-   # 生成物をコミットしないよう、手元の除外設定に入れる（.gitignore に既にあれば何もしない。git リポジトリでなければ飛ばす）
-   git check-ignore -q graphify-out/ || echo 'graphify-out/' >> "$(git rev-parse --git-path info/exclude)"
-   git fetch origin "pull/<PR番号>/head" && git worktree add --detach "/tmp/graphify-pr-<PR番号>" FETCH_HEAD
-   (cd "/tmp/graphify-pr-<PR番号>" && graphify update .)
+   # レビューする差分と同じコミットのSHAと、PRのあるリポジトリを確かめる
+   gh pr view <PR番号> --json headRefOid,url
+   # 生成物をコミットしないよう、手元の除外設定に入れる（.gitignore に既にあれば何もしない）
+   git check-ignore -q graphify-out/ || printf '\ngraphify-out/\n' >> "$(git rev-parse --git-path info/exclude)"
+   # ほかの調査と重ならないよう、毎回新しいフォルダを作る。表示されたパスを、以下の <調査先> に入れる
+   mktemp -d /tmp/graphify-pr-XXXXXX
+   git fetch origin "pull/<PR番号>/head" && git worktree add --detach "<調査先>" <headRefOid>
+   (cd "<調査先>" && graphify update .)
    # 変更されたシンボルごとに実行する
-   (cd "/tmp/graphify-pr-<PR番号>" && graphify affected "<変更されたシンボル>" --depth 2)
+   (cd "<調査先>" && graphify affected "<変更されたシンボル>" --depth 2)
    ```
 
-2. Read と Grep は、作った worktree（`/tmp/graphify-pr-<PR番号>`）の中で行う。結果は候補として扱い、実コードを読んで問題を確かめられた場合だけ指摘にする。`INFERRED` エッジだけに基づく内容は、指摘ではなく「確認事項」として区別する。グラフに出ない呼び出しもあるため、シンボル名の Grep も併用する。
-3. 候補が複数出たとき（終了コード3）は、一覧に出た表記をそのまま引数にして再実行し、通らなければ Grep/Read に切り替える。`ambiguous` の警告が出たら、選ばれたノードが意図したものか確かめる（関数は `name()` の形で登録される）。
-4. 該当なし（終了コード4）やその他の失敗のときは、Grep/Read に切り替える。
-5. 確かめ終わったら、作った worktree を消す。
+   - `origin` がPRのあるリポジトリと違う（フォークなど）ときは、`origin` をそのリポジトリのリモート名かURLに置き換える
+   - 差分を取得したあとにPRが更新されていたら、差分を取り直してから始める
+
+2. Read と Grep は調査先の中で行う。結果は候補として扱い、実コードを読んで問題を確かめられた場合だけ指摘にする。`INFERRED` エッジだけに基づく内容は、指摘ではなく「確認事項」として区別する。グラフに出ない呼び出しもあるため、シンボル名の Grep も併用する。
+3. 候補が複数表示されたときは、一覧に出た表記をそのまま引数にして再実行し、通らなければ Grep/Read に切り替える。`ambiguous` の警告が出たら、選ばれたノードが意図したものか確かめる（関数は `name()` の形で登録される）。
+4. 該当なしと表示されたときや失敗したときは、Grep/Read に切り替える。
+5. 確かめ終わったら、手順1で自分が作った worktree だけを消す。前から残っているほかの worktree には触らない。
 
    ```bash
-   git worktree remove --force "/tmp/graphify-pr-<PR番号>"
+   git worktree remove --force "<調査先>"
    ```
 
 graphify の導入、`graphify claude install`、`graphify hook install`、外部送信のある解析（`--code-only` なしの `graphify extract`）は、ユーザーの承認なしに実行しない。コマンドの詳細は `graphify-codebase` スキルにある（入っている場合）。

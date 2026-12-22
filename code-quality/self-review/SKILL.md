@@ -162,7 +162,7 @@ git diff ${BASE}...HEAD
 
 ```bash
 # 生成物をコミットしないよう、手元の除外設定に入れる（.gitignore に既にあれば何もしない。git リポジトリでなければ飛ばす）
-git check-ignore -q graphify-out/ || echo 'graphify-out/' >> "$(git rev-parse --git-path info/exclude)"
+git check-ignore -q graphify-out/ || printf '\ngraphify-out/\n' >> "$(git rev-parse --git-path info/exclude)"
 graphify update .                                       # リポジトリのルートで実行。ローカルだけで動き、APIキーは要らない
 graphify affected "<変更したシンボル>" --depth 2          # 変更したシンボルごとに実行
 ```
@@ -170,8 +170,10 @@ graphify affected "<変更したシンボル>" --depth 2          # 変更した
 - メインが一度だけ実行し、サブエージェントには結果だけを渡す（同じグラフへの同時書き込みを避けるため）
 - 結果は候補として扱い、実コードで確かめられたものだけを指摘にする。グラフに出ない呼び出しもあるため、Grep も併用する
 - コードを削除した後に更新が失敗する、または消したシンボルが結果に残るときは、`graphify update . --force` でやり直す
-- 候補が複数出たとき（終了コード3）は、一覧に出た表記をそのまま引数にして再実行し、通らなければ Grep/Read に切り替える。`ambiguous` の警告が出たら、選ばれたノードが意図したものか確かめる（関数は `name()` の形で登録される）
-- 該当なし（終了コード4）やその他の失敗のときは、Grep/Read に切り替える
+- `graphify-out/` がすでに Git で追跡されているリポジトリでは除外設定が効かないため、更新で出た差分をコミットに含めない
+- graphify と Grep は作業ツリーの今の状態を調べる。レビュー対象に含めない変更が残っているときは、該当箇所を対象の版（ブランチ差分は `git show HEAD:<パス>`、`--cached` は `git show :<パス>`）で確かめる
+- 候補が複数表示されたときは、一覧に出た表記をそのまま引数にして再実行し、通らなければ Grep/Read に切り替える。`ambiguous` の警告が出たら、選ばれたノードが意図したものか確かめる（関数は `name()` の形で登録される）
+- 該当なしと表示されたときや失敗したときは、Grep/Read に切り替える
 
 graphify の導入、`graphify claude install`、`graphify hook install`、外部送信のある解析（`--code-only` なしの `graphify extract`）は、ユーザーの承認なしに実行しない。コマンドの詳細は `graphify-codebase` スキルにある（入っている場合）。
 
