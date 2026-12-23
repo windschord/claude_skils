@@ -56,7 +56,7 @@ ALWAYS = (1, 2)
 # 「該当なし」と同じ意味の書き出し。後ろが区切りのときだけ当てる（「関係ない箇所も含めて検索し…」は答えとして読む）
 NOT_APPLICABLE = re.compile(
     r"^[\W_]*(?:(?:今回|本件)は|特に|とくに)?(?:該当(?:箇所)?(?:は|が|し)?(?:な(?:し|い)|(?:あり)?ません)|当てはま(?:らない|らず|りません)|対象外|"
-    r"関係(?:は|が|し)?(?:な(?:し|い)|(?:あり)?ません)|n/?a|not applicable)(?=です|ので|のため|[\W_]|$)", re.I)
+    r"関係(?:は|が|し)?(?:な(?:し|い)|(?:あり)?ません)|n/a|na(?=\s*(?:[^\w\s]|$))|not applicable)(?=です|ので|のため|[\W_]|$)", re.I)
 # 印を付けただけの書き出し。取り除いて残りが短ければ、何を確かめたかが分からないので答えとして数えない
 MARK_ONLY = re.compile(
     r"^(?:はい|いいえ|ok|yes|no|done|x|済み?|確認(?:済み?|しました|した)?|対応(?:済み?|しました|した)?|問題(?:は)?な(?:し|い)|"
@@ -155,7 +155,7 @@ def matches(path: str, patterns: list[str]) -> bool:
 def check_answers(body: str, files: list[str], procedure: list[str]) -> list[str]:
     lines = section(body)
     if lines is None:
-        return [f"本文に「## {HEADING}」という見出しがありません。CLAUDE.md の「{HEADING}」のとおり、10個の答えを書いてください"]
+        return [f"本文に「## {HEADING}」という見出しがありません（後ろに言葉を足した見出しは読みません）。CLAUDE.md の「{HEADING}」のとおり、10個の答えを書いてください"]
     found = items(lines)
     if not found:
         return [f"番号の付いた答えが1つもありません。「1. **{LABELS[1]}:** 答え」の形で、1行ずつ書いてください（表や見出しでは読めません）"]

@@ -35,5 +35,5 @@ jobs:
         run: |
           # イベントに入っている本文は、再実行すると古いままなので、今の本文を読み直す
           gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" > "$RUNNER_TEMP/pr.json"
-          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files?per_page=100" --jq '.[].filename' > "$RUNNER_TEMP/files.txt"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files?per_page=100" --jq '.[] | .filename, (.previous_filename // empty)' > "$RUNNER_TEMP/files.txt"
           python3 -I scripts/pr_checks.py answers --pr "$RUNNER_TEMP/pr.json" --files "$RUNNER_TEMP/files.txt"

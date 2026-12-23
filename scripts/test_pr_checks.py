@@ -120,9 +120,9 @@ class Answers(unittest.TestCase):
     def test_wordings_of_not_applicable(self):
         for value in ("該当なし: 文書だけの変更", "該当しません。文書だけです", "該当はありません。文書だけ", "本件は該当なし。文書だけ", "該当箇所はありません。文書だけ",
                       "当てはまらない（文書だけ）", "当てはまりません。文書だけ", "対象外（文書だけの変更）", "関係がない。文書だけの変更", "関係ないので確かめていない",
-                      "N/A - no deps changed", "Not applicable, docs only", "該当なしのため省略した"):
+                      "N/A - no deps changed", "NA: 文書だけ", "NA - docs only", "N/A docs only", "Not applicable, docs only", "該当なしのため省略した"):
             self.assertEqual([p[:2] for p in problems(body({5: value}), ["Cargo.toml"])], ["5."], value)
-        for value in ("関係ない箇所も含めて「retry」で3件を見た", "該当しない版まで含めて資料を読んだ", "names.txt を最新の資料と比べた"):
+        for value in ("関係ない箇所も含めて「retry」で3件を見た", "該当しない版まで含めて資料を読んだ", "names.txt を最新の資料と比べた", "NA の値も含めて3件を確かめた"):
             self.assertEqual(problems(body({5: value}), ["Cargo.toml"]), [], value)
 
     def test_not_applicable_is_refused_when_files_say_otherwise(self):
