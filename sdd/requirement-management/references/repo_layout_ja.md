@@ -20,9 +20,10 @@
 │   │   └── generated/         #   reqctl.py generate の出力（手編集しない）
 │   └── …                      #   ユーザー向け文書
 ├── scripts/
-│   └── reqctl.py              # スキルからコピーしたもの
+│   ├── reqctl.py              # スキルからコピーしたもの
+│   └── pr_checks.py           # 同上（作業時チェックの検査）
 └── .github/
-    ├── workflows/             #   quality-gates.yml / release-please.yml
+    ├── workflows/             #   quality-gates.yml / pr-checks.yml / release-please.yml
     ├── ISSUE_TEMPLATE/
     ├── PULL_REQUEST_TEMPLATE.md
     └── CODEOWNERS             #   任意。複数人で運用するときの承認者

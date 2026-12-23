@@ -2,7 +2,7 @@
 name: requirement-management
 description: 要求・ユーザーストーリー・理由・用語・要求間の関係をYAMLレジストリで管理し、追加・変更・廃止のたびに要求間の整合性と矛盾を機械的に検証する。要求の追加/変更/削除、矛盾チェック、トレーサビリティ確認、ユーザーストーリーと受入条件の管理、要求と実装のずれを検出する品質ゲート（CI）・PR/Issueテンプレート・ブランチ戦略・リリースバージョン管理の導入が必要な場合に使用する。設計は実装時にPR本文・GitHubコメントに書くだけで永続化しない運用を前提とする。requirements-defining / software-designing / sdd-document-management の移行先。Do NOT use for 設計書の作成・永続化（設計はPRに書く）。
 metadata:
-  version: "1.3.0"
+  version: "1.4.0"
 ---
 
 # 要求管理スキル
@@ -117,7 +117,7 @@ python3 scripts/reqctl.py version                      # このスクリプト�
 3. CUEなしのとき: `assets/templates/requirements_registry_template_ja.yaml` を読み込み、`<ドメイン>.yaml` としてコピーする。CUEありのとき: `spec/requirements.cue` に要求を書き、`cue export ./spec --out yaml > docs/requirements/requirements.yaml` で生成する（雛形の項目名は同じ）。
 4. `scripts/reqctl.py` をプロジェクトの `scripts/` にコピーするか、スキルのパスを直接実行する。
 5. `validate` → `generate` を実行して初期状態を確定する。
-6. 品質ゲートを導入する（`references/quality_gates_ja.md` の「導入手順」）。CI・PR・Issueテンプレートを配置し、ブランチ保護で必須化する。ブランチとバージョンの方針は `references/branch_release_ja.md`、フォルダ構成は `references/repo_layout_ja.md`（要求の正はルート直下の `spec/` のCUE）。`ci_req_lint_template.yml` は `--strict` で警告もエラーにする簡易版（段1・段2相当）。人が確認する検証を使うと未確認の警告で落ちるため、品質ゲート版を入れたら簡易版は置かない。実装とテストがすでにあるリポジトリは、`quality_gates_ja.md` の「既存リポジトリへの導入」（要求と実装の照らし合わせ、要求IDの付与）を同じ導入のPRで行う。
+6. 品質ゲートを導入する（`references/quality_gates_ja.md` の「導入手順」）。CI・PR・Issueテンプレートと、作業時チェック（CLAUDE.md の10個の問いと `pr-checks`）を配置し、ブランチ保護で必須化する。ブランチとバージョンの方針は `references/branch_release_ja.md`、フォルダ構成は `references/repo_layout_ja.md`（要求の正はルート直下の `spec/` のCUE）。`ci_req_lint_template.yml` は `--strict` で警告もエラーにする簡易版（段1・段2相当）。人が確認する検証を使うと未確認の警告で落ちるため、品質ゲート版を入れたら簡易版は置かない。実装とテストがすでにあるリポジトリは、`quality_gates_ja.md` の「既存リポジトリへの導入」（要求と実装の照らし合わせ、要求IDの付与）を同じ導入のPRで行う。
 
 ### 1. 要求の追加
 
@@ -172,6 +172,7 @@ python3 scripts/reqctl.py version                      # このスクリプト�
 5. 要求を実装し終えたら、その要求を `draft` から `active` にする（`draft` のままだと `trace` も `human-review --check` も対象にせず、ゲートを素通りする）。
 6. `validate --check-tests` でテストの存在を、`trace` で実装・テストの要求IDを確認し、どちらもエラー0にする。
 7. PRのURLを `design_refs` に追加する（CUEありは `spec/` に書いて `cue export` で再生成。URLのみ。設計内容は書かない）。設計判断が要求の理由そのものを変えた場合は、あわせて `rationale` を更新する。
+8. プロジェクトの CLAUDE.md に「作業時チェック」があれば、10個の問いへの答えをPR本文に書く（無ければCIの `pr-checks` が落ちる）。レビューの指摘を直したら、その差分でもう一度1〜4に答え、指摘への返信に書く。
 
 詳細は `references/design_in_pr_ja.md` を参照。
 
@@ -221,6 +222,7 @@ python3 scripts/reqctl.py version                      # このスクリプト�
 
 ### スクリプト
 - `scripts/reqctl.py`: 検証・生成・影響分析ツール
+- `scripts/pr_checks.py`: プルリク本文の「作業時チェック」の答えがそろっているかを確かめるツール
 
 ### テンプレート
 - `assets/templates/requirements_registry_template_ja.yaml`: 要求レジストリ雛形
@@ -229,11 +231,13 @@ python3 scripts/reqctl.py version                      # このスクリプト�
 - `assets/templates/pr_design_note_template_ja.md`: PR設計ノート
 - `assets/templates/ci_req_lint_template.yml`: CI設定例（`--strict` の簡易版。品質ゲート版を入れたら不要）
 - `assets/templates/ci_quality_gates_template.yml`: 5段階の品質ゲート
+- `assets/templates/work_checks_template_ja.md`: 作業時チェックの10個の問い（CLAUDE.md に入れる節）
+- `assets/templates/ci_pr_checks_template.yml`: 作業時チェックの答えを確かめるCI
 - `assets/templates/release_template.yml`: release-please のワークフロー（リリース用PRに人の確認ゲート付き）
 - `assets/templates/release_please_config.json` / `release_please_manifest.json`: release-please の設定
 - `assets/templates/approval_comment_template_ja.md`: 実機・手動検証の承認記録（PRコメント）
 - `assets/templates/spec_schema_template.cue`: `spec/` のCUEスキーマ
-- `assets/templates/pull_request_template_ja.md`: PRテンプレート（要求ID・受入結果・確認チェック）
+- `assets/templates/pull_request_template_ja.md`: PRテンプレート（要求ID・受入結果・確認チェック・作業時チェック）
 - `assets/templates/issue_requirement_ja.yml`: 要求・ストーリーのIssueテンプレート
 - `assets/templates/issue_manual_verification_ja.yml`: 実機・手動検証のIssueテンプレート
 
