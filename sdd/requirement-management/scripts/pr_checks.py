@@ -2,7 +2,7 @@
 """プルリク本文の「作業時チェック」に、10個の問いへの答えがそろっているかを確かめる。
 
 使い方（CI からは ci_pr_checks_template.yml が呼ぶ）:
-  python3 -I scripts/pr_checks.py answers --pr pr.json --files files.txt [--procedure GLOB ...]
+  python3 -I scripts/pr_checks.py answers --pr pr.json --files files.txt [--procedure GLOB] [--automated-author LOGIN]
   python3 -I scripts/pr_checks.py labels CLAUDE.md .github/PULL_REQUEST_TEMPLATE.md
 
 answers: pr.json は GitHub の API が返すプルリク1件の JSON、files.txt は変更したファイルの一覧（1行に1つ）。
@@ -34,27 +34,40 @@ LABELS = {
     9: "同時に触るデータ",
     10: "手順・規則・CI・要求文",
 }
-# 人が答えを書けない、自動のプルリクだけを除く（すべての bot を除くと、AI が bot 名義で作ったものまで素通りする）
-AUTOMATED_AUTHORS = {"dependabot[bot]", "github-actions[bot]", "renovate[bot]"}
+# 人が答えを書けない、自動のプルリクだけを除く。すべての bot は除かない（AI が bot 名義で作ったものは確かめる）。
+# github-actions[bot] には、GITHUB_TOKEN で動く release-please のほか、同じトークンで作る自前のワークフローも含まれる。
+AUTOMATED_AUTHORS = ["dependabot[bot]", "github-actions[bot]", "renovate[bot]"]
 
 # これらを変えたら、5（外の部品）を「該当なし」にできない
 DEPENDENCY_FILES = [
-    "Cargo.toml", "package.json", "pyproject.toml", "requirements*.txt", "go.mod",
-    "Gemfile", "pom.xml", "build.gradle*", "idf_component.yml", ".gitmodules", "Dockerfile*",
+    "Cargo.toml", "Cargo.lock", "package.json", "package-lock.json", "yarn.lock", "pnpm-lock.yaml",
+    "pyproject.toml", "requirements*.txt", "uv.lock", "poetry.lock", "go.mod", "go.sum", "Gemfile", "Gemfile.lock",
+    "pom.xml", "build.gradle*", "idf_component.yml", "dependencies.lock", "sdkconfig.defaults*", "platformio.ini",
+    ".gitmodules", "Dockerfile*", "compose*.yml", "compose*.yaml", "docker-compose*.yml", "docker-compose*.yaml",
 ]
 # これらを変えたら、10（手順・規則・CI・要求文）を「該当なし」にできない
-PROCEDURE_FILES = [".github/workflows/*", ".github/actions/*", "CLAUDE.md", "*/CLAUDE.md"]
+PROCEDURE_FILES = [
+    ".github/workflows/*", ".github/actions/*", "CLAUDE.md", "pr_checks.py", "PULL_REQUEST_TEMPLATE.md",
+]
+# どんな変更でも確かめられるので、「該当なし」にできない
+ALWAYS = (1, 2)
 
-NOT_APPLICABLE = "該当なし"
-# 印を付けただけの答え。何を確かめたかが分からないので、答えとして数えない
-EMPTY_ANSWERS = {
-    "", "はい", "いいえ", "ok", "yes", "no", "済", "済み", "確認", "確認済", "確認済み", "確認した", "確認しました",
-    "対応済み", "問題なし", "問題ない", "なし", "無し", "特になし", "同上", "todo", "tbd", "na", "未記入", "未確認", "x",
-}
+# 「該当なし」と同じ意味の書き出し（正規化した後の文字で見る）
+NOT_APPLICABLE = re.compile(r"^(?:今回は|特に|とくに)?(?:該当(?:は|し)?な(?:し|い)|対象外|関係(?:は)?な(?:し|い)|na(?![a-z]))")
+# 印を付けただけの書き出し。取り除いて残りが短ければ、何を確かめたかが分からないので答えとして数えない
+MARK_ONLY = re.compile(
+    r"^(?:はい|いいえ|ok|yes|no|done|x|済み?|確認(?:済み?|しました|した)?|対応(?:済み?|しました|した)?|問題(?:は)?な(?:し|い)|"
+    r"特に|なし|無し|同上|todo|tbd|未記入|未確認|です|ました)+")
+MIN_ANSWER = 6
+MIN_REASON = 4
 
-ITEM = re.compile(r"^ {0,3}(?:[-*+]\s+)?(?:\*\*)?(\d{1,2})[.)．](?!\d)\s*(.*)$")  # 「3.5秒」で始まる続きの行は番号とみなさない
+ITEM = re.compile(r"^( {0,3})(?:[-*+]\s+)?(?:\*\*|__)?(\d{1,2})[.)．](?!\d)\s*(.*)$")  # 「3.5秒」で始まる続きの行は番号とみなさない
 ATX = re.compile(r"^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$")
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+RULE = re.compile(r"^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$")
+# 先に当たったものを優先する。コードの中に書いた「<!--」は、コメントの始まりとみなさない
+CODE_OR_COMMENT = re.compile(
+    r"^ {0,3}(?P<f>`{3,}|~{3,})[^\n]*\n.*?(?:^ {0,3}(?P=f)[`~]*[ \t]*$|\Z)|`[^`\n]*`|(?P<comment><!--.*?(?:-->|\Z))", re.S | re.M)
 
 
 def normalize(text: str) -> str:
@@ -64,11 +77,11 @@ def normalize(text: str) -> str:
 
 
 def section(text: str) -> list[str] | None:
-    """「作業時チェック」の見出しから、同じ深さ以上の次の見出しまでの行。見出しが無ければ None。
+    """「作業時チェック」の見出しから、次の区切り線か、同じ深さ以上の見出しまでの行。見出しが無ければ None。
 
-    コメントとコードブロックの中は、画面で答えとして読めないので数えない。
+    コメントとコードブロックの中は、答えとして数えない。区切り線で終えるのは、後ろに付く署名を答えとみなさないため。
     """
-    text = re.sub(r"<!--.*?(?:-->|\Z)", "", text, flags=re.S)
+    text = CODE_OR_COMMENT.sub(lambda m: "" if m["comment"] else m[0], text.replace("\r\n", "\n"))
     found: list[str] | None = None
     level = 0
     fence = ""
@@ -85,34 +98,48 @@ def section(text: str) -> list[str] | None:
         if head:
             if found is not None and len(head[1]) <= level:
                 break
-            if found is None and normalize(head[2]) == normalize(HEADING):
+            if found is None and normalize(head[2]).startswith(HEADING):
                 found, level = [], len(head[1])
             continue
         if found is not None:
+            if RULE.match(line):
+                break
             found.append(line)
     return found
 
 
 def items(lines: list[str]) -> list[tuple[int, str]]:
-    """番号の付いた行ごとに、続きの行も含めて (番号, 本文) にする。"""
+    """番号の付いた行ごとに、続きの行も含めて (番号, 本文) にする。
+
+    最初の番号と同じ字下げの行だけを問いとして読む（答えの中の、字下げした番号は続きの行）。
+    空行の後の、字下げの無い行は、答えの続きとみなさない（後ろに書いた「Closes #1」などを答えにしない）。
+    """
     result: list[tuple[int, str]] = []
+    indent: str | None = None
+    blank = False
     for line in lines:
         match = ITEM.match(line)
-        if match and int(match[1]) in LABELS:
-            result.append((int(match[1]), match[2]))
-        elif result:
+        if match and int(match[2]) in LABELS and indent in (None, match[1]):
+            indent, blank = match[1], False
+            result.append((int(match[2]), match[3]))
+        elif not line.strip():
+            blank = True
+        elif result and (not blank or line[0] in " \t"):
             number, body = result[-1]
             result[-1] = (number, body + "\n" + line)
     return result
 
 
 def split_label(number: int, body: str) -> tuple[bool, str]:
-    """見出しと答えに分ける。見出しが違えば (False, 本文)。"""
-    plain = body.replace("**", "").strip()
-    label = LABELS[number]
-    if not plain.startswith(label):
-        return False, plain
-    return True, plain[len(label):].lstrip(" 　:：")
+    """見出しと答えに分ける。見出しが違えば (False, 本文)。記号の違い（「待つ/ためる」など）は見ない。"""
+    label = normalize(LABELS[number])
+    for end in range(1, min(len(body), 60) + 1):  # 見出しは短いので、長い本文を何度も読まない
+        head = normalize(body[:end])
+        if head == label:
+            return True, body[end:]
+        if not label.startswith(head):
+            break
+    return False, body
 
 
 def matches(path: str, patterns: list[str]) -> bool:
@@ -123,32 +150,38 @@ def matches(path: str, patterns: list[str]) -> bool:
 def check_answers(body: str, files: list[str], procedure: list[str]) -> list[str]:
     lines = section(body)
     if lines is None:
-        return [f"本文に「{HEADING}」の見出しがありません。CLAUDE.md の書き方のとおり、10個の答えを書いてください"]
+        return [f"本文に「## {HEADING}」という見出しがありません。CLAUDE.md の「{HEADING}」のとおり、10個の答えを書いてください"]
+    found = items(lines)
+    if not found:
+        return [f"番号の付いた答えが1つもありません。「1. **{LABELS[1]}:** 答え」の形で、1行ずつ書いてください（表や見出しでは読めません）"]
     problems: list[str] = []
     answers: dict[int, str] = {}
-    for number, text in items(lines):
+    for number, text in found:
         if number in answers:
-            problems.append(f"{number}. {LABELS[number]}: 同じ番号が2回あります。1つにまとめてください")
+            problems.append(f"{number}. {LABELS[number]}: 同じ番号が2回あります。答えの中で番号を使うときは、字下げするか「-」にしてください")
             continue
         ok, answers[number] = split_label(number, text)
         if not ok:
-            problems.append(f"{number}. 見出しが「{LABELS[number]}」ではありません。問いの番号と見出しをそろえてください")
-    required = {
-        5: ("依存の定義", [f for f in files if matches(f, DEPENDENCY_FILES)]),
-        10: ("ワークフローか手順", [f for f in files if matches(f, PROCEDURE_FILES + procedure)]),
+            problems.append(f"{number}. 見出しが「{LABELS[number]}」ではありません。問いの番号と見出しをそろえてください（答えの中の番号なら、字下げするか「-」にしてください）")
+    must = {
+        5: ("依存の定義", any(matches(f, DEPENDENCY_FILES) for f in files)),
+        10: ("ワークフローか手順", any(matches(f, PROCEDURE_FILES + procedure) for f in files)),
     }
     for number, label in LABELS.items():
         if number not in answers:
             problems.append(f"{number}. {label}: 答えがありません")
             continue
         answer = normalize(answers[number])
-        if answer.startswith(NOT_APPLICABLE):
-            if number in required and required[number][1]:
-                problems.append(f"{number}. {label}: {required[number][0]}を変えているので「{NOT_APPLICABLE}」にはできません。確かめたことを書いてください")
-            elif len(answer) - len(NOT_APPLICABLE) < 4:
-                problems.append(f"{number}. {label}: 「{NOT_APPLICABLE}」の理由がありません")
-        elif answer in EMPTY_ANSWERS:
-            problems.append(f"{number}. {label}: 何を確かめたかが書かれていません")
+        excuse = NOT_APPLICABLE.match(answer)
+        if excuse:
+            if number in ALWAYS:
+                problems.append(f"{number}. {label}: 「該当なし」にはできません。検索した語と件数を書いてください")
+            elif number in must and must[number][1]:
+                problems.append(f"{number}. {label}: {must[number][0]}を変えているので「該当なし」にはできません。確かめたことを書いてください")
+            elif len(MARK_ONLY.sub("", answer[excuse.end():])) < MIN_REASON:
+                problems.append(f"{number}. {label}: 「該当なし」の理由がありません")
+        elif len(MARK_ONLY.sub("", answer)) < MIN_ANSWER:
+            problems.append(f"{number}. {label}: 何を確かめたかが書かれていません（コードブロックの中は読まないので、文を1行足してください）")
     return problems
 
 
@@ -166,7 +199,7 @@ def run_answers(args: argparse.Namespace) -> int:
     pr = json.loads(Path(args.pr).read_text(encoding="utf-8"))
     files = [f for f in Path(args.files).read_text(encoding="utf-8").splitlines() if f]
     author, draft, body = pr["user"]["login"], pr["draft"], pr["body"] or ""
-    if author in AUTOMATED_AUTHORS:
+    if author in AUTOMATED_AUTHORS + args.automated_author:
         print("自動のプルリクなので、作業時チェックは確かめません")
         return 0
     if not files:
@@ -207,6 +240,8 @@ def main(argv: list[str] | None = None) -> int:
     answers.add_argument("--files", required=True, help="変更したファイルの一覧（1行に1つ）")
     answers.add_argument("--procedure", action="append", default=[], metavar="GLOB",
                          help="手順書とみなすファイル（変えたら10を「該当なし」にできない）。何度でも指定できる。* は / にも一致する")
+    answers.add_argument("--automated-author", action="append", default=[], metavar="LOGIN",
+                         help="確かめないプルリクの作者を足す（release-please を GitHub App や PAT で動かすときの、その名義など）。何度でも指定できる")
     answers.set_defaults(run=run_answers)
     labels = commands.add_parser("labels", help="文書の問いの見出しがそろっているか確かめる")
     labels.add_argument("documents", nargs="+")
