@@ -48,7 +48,8 @@ def pull(text, draft=False, author="someone"):
 
 class Answers(unittest.TestCase):
     def test_complete(self):
-        for text in (body(), body(bold=False), body(head="### 作業時チェック ###"), body(head="## 作業時チェック（10個の問い）"),
+        for text in (body(), body(bold=False), body(head="### 作業時チェック ###"), body(head="## 作業時チェック（10個の問い）"), body(head="## **作業時チェック**"),
+                     body().replace("## 概要", "## 作業時チェックを入れた理由"), body().replace("## 概要", "### 作業時チェックの導入"),
                      body().replace("**", "__"), body().replace("待つ・ためる", "待つ/ためる"), body().replace("\n", "\r\n")):
             self.assertEqual(problems(text), [])
 
@@ -59,7 +60,7 @@ class Answers(unittest.TestCase):
     def test_each_missing_answer_is_reported(self):
         for number in pr_checks.LABELS:
             for value in (None, "", "はい", "確認済み。", "**OK**", "- [x]", "TODO", "<!-- あとで書く -->",
-                          "確認済みです", "はい、確認済み", "OKです", "done", "a"):
+                          "確認済みです", "はい、確認済み", "OKです", "done", "a", "確認しました。問題ありません。", "大丈夫でした"):
                 found = problems(body({number: value}))
                 self.assertEqual(len(found), 1, (number, value, found))
                 self.assertTrue(found[0].startswith(f"{number}. "), found)
@@ -82,6 +83,9 @@ class Answers(unittest.TestCase):
         self.assertEqual(problems(body({3: "次の2つ\n\n   1. 途中で落ちる\n   2. 再起動する"})), [])
         self.assertIn("字下げ", problems(body({6: "次の2つ\n0. 空\n1. 最大の値"}))[0])
 
+    def test_indented_rule_is_part_of_the_answer(self):
+        self.assertEqual(problems(body({3: ANSWER + "\n   ---\n   続き"})), [])
+
     def test_other_layouts_get_one_clear_message(self):
         for text in (body().replace(". **", " | **"), "## 作業時チェック\n- **同じ場所:** " + ANSWER):
             found = problems(text)
@@ -93,9 +97,14 @@ class Answers(unittest.TestCase):
         self.assertEqual(problems(body({2: "旧い名前で検索し、2件を直した\n   ```html\n   <!-- 例\n   ```"})), [])
         self.assertIn("コードブロック", problems(body({4: "\n   ```\n   FAILED test_idle\n   ```"}))[0])
 
+    def test_nested_and_inline_code(self):
+        for text in ("``<!--`` を検索し、2件を直した", "次のコマンドで2件を直した\n   ```rg retry```"):
+            self.assertEqual(problems(body({2: text})), [], text)
+        self.assertEqual([p[:3] for p in problems(body({10: "\n    ```\n    FAILED test_idle\n    ```"}))], ["10."])
+
     def test_long_body_is_read_quickly(self):
         start = time.monotonic()
-        problems("## 作業時チェック\n1. " + "*" * 60000 + "\n" + "`" * 60000 + "\n" + "<!-" * 20000)
+        problems("## 作業時チェック\n1. " + "*" * 60000 + "\n" + "`" * 60000 + "\n" + "<!-" * 20000 + "\n" + "` `` " * 12000)
         self.assertLess(time.monotonic() - start, 5)
 
     def test_first_two_are_never_exempt(self):
@@ -105,8 +114,16 @@ class Answers(unittest.TestCase):
     def test_not_applicable_needs_reason(self):
         self.assertEqual(problems(body({7: "該当なし: 待つ処理を変えていない"})), [])
         self.assertEqual(problems(body({7: "該当なし（文書だけの変更）"})), [])
-        for value in ("該当なし", "該当なし。", "該当なし: なし", "**該当なし**", "対象外", "N/A", "今回は該当なし"):
+        for value in ("該当なし", "該当なし。", "該当なし: なし", "**該当なし**", "対象外", "N/A", "今回は該当なし", "該当なしです。", "_該当なし_"):
             self.assertEqual(len(problems(body({7: value}))), 1, value)
+
+    def test_wordings_of_not_applicable(self):
+        for value in ("該当なし: 文書だけの変更", "該当しません。文書だけです", "該当はありません。文書だけ", "本件は該当なし。文書だけ", "該当箇所はありません。文書だけ",
+                      "当てはまらない（文書だけ）", "当てはまりません。文書だけ", "対象外（文書だけの変更）", "関係がない。文書だけの変更", "関係ないので確かめていない",
+                      "N/A - no deps changed", "Not applicable, docs only", "該当なしのため省略した"):
+            self.assertEqual([p[:2] for p in problems(body({5: value}), ["Cargo.toml"])], ["5."], value)
+        for value in ("関係ない箇所も含めて「retry」で3件を見た", "該当しない版まで含めて資料を読んだ", "names.txt を最新の資料と比べた"):
+            self.assertEqual(problems(body({5: value}), ["Cargo.toml"]), [], value)
 
     def test_not_applicable_is_refused_when_files_say_otherwise(self):
         text = body({5: "該当なし: 部品は変えていない", 10: "該当なし: 手順は変えていない"})
@@ -115,7 +132,7 @@ class Answers(unittest.TestCase):
         for path in ("Cargo.toml", "Cargo.lock", "sdkconfig.defaults", "pc-agent/Cargo.toml", "requirements-dev.txt", "main/idf_component.yml"):
             self.assertEqual([p[:2] for p in problems(text, [path])], ["5."], path)
         for path in (".github/workflows/ci.yml", "CLAUDE.md", "pc-agent/CLAUDE.md", "scripts/pr_checks.py",
-                     ".github/PULL_REQUEST_TEMPLATE.md"):
+                     ".github/PULL_REQUEST_TEMPLATE.md", ".github/pull_request_template.md", "docs/requirements/cache.yaml", "spec/req/web.cue"):
             self.assertEqual([p[:3] for p in problems(text, [path])], ["10."], path)
         self.assertEqual([p[:3] for p in problems(text, ["docs/release.md"], ["docs/release.md"])], ["10."])
         self.assertEqual(problems(body(), ["Cargo.toml", "CLAUDE.md"]), [])

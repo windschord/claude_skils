@@ -47,27 +47,32 @@ DEPENDENCY_FILES = [
 ]
 # これらを変えたら、10（手順・規則・CI・要求文）を「該当なし」にできない
 PROCEDURE_FILES = [
-    ".github/workflows/*", ".github/actions/*", "CLAUDE.md", "pr_checks.py", "PULL_REQUEST_TEMPLATE.md",
+    ".github/workflows/*", ".github/actions/*", "CLAUDE.md", "pr_checks.py", "PULL_REQUEST_TEMPLATE.md", "pull_request_template.md",
+    "docs/requirements/*.yaml", "spec/*.cue",
 ]
 # どんな変更でも確かめられるので、「該当なし」にできない
 ALWAYS = (1, 2)
 
-# 「該当なし」と同じ意味の書き出し（正規化した後の文字で見る）
-NOT_APPLICABLE = re.compile(r"^(?:今回は|特に|とくに)?(?:該当(?:は|し)?な(?:し|い)|対象外|関係(?:は)?な(?:し|い)|na(?![a-z]))")
+# 「該当なし」と同じ意味の書き出し。後ろが区切りのときだけ当てる（「関係ない箇所も含めて検索し…」は答えとして読む）
+NOT_APPLICABLE = re.compile(
+    r"^[\W_]*(?:(?:今回|本件)は|特に|とくに)?(?:該当(?:箇所)?(?:は|が|し)?(?:な(?:し|い)|(?:あり)?ません)|当てはま(?:らない|らず|りません)|対象外|"
+    r"関係(?:は|が|し)?(?:な(?:し|い)|(?:あり)?ません)|n/?a|not applicable)(?=です|ので|のため|[\W_]|$)", re.I)
 # 印を付けただけの書き出し。取り除いて残りが短ければ、何を確かめたかが分からないので答えとして数えない
 MARK_ONLY = re.compile(
     r"^(?:はい|いいえ|ok|yes|no|done|x|済み?|確認(?:済み?|しました|した)?|対応(?:済み?|しました|した)?|問題(?:は)?な(?:し|い)|"
-    r"特に|なし|無し|同上|todo|tbd|未記入|未確認|です|ました)+")
+    r"問題(?:は)?ありません|大丈夫|でした|特に|なし|無し|同上|todo|tbd|未記入|未確認|です|ました)+")
 MIN_ANSWER = 6
 MIN_REASON = 4
 
 ITEM = re.compile(r"^( {0,3})(?:[-*+]\s+)?(?:\*\*|__)?(\d{1,2})[.)．](?!\d)\s*(.*)$")  # 「3.5秒」で始まる続きの行は番号とみなさない
 ATX = re.compile(r"^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$")
-FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
-RULE = re.compile(r"^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$")
+FENCE = re.compile(r"^ {0,6}(`{3,}(?![^\n]*`)|~{3,})")  # 答えの中に入れ子にしたものも読む
+RULE = re.compile(r"^([-*_])(?:[ \t]*\1){2,}[ \t]*$")  # 字下げした区切り線は、答えの続き
+# 見出しの後ろに続けてよいのは括弧だけ。「作業時チェックを入れた理由」のような別の節と取り違えない
+TITLE = re.compile(rf"^[\W_]*{HEADING}[\W_]*(?:$|\()")
 # 先に当たったものを優先する。コードの中に書いた「<!--」は、コメントの始まりとみなさない
 CODE_OR_COMMENT = re.compile(
-    r"^ {0,3}(?P<f>`{3,}|~{3,})[^\n]*\n.*?(?:^ {0,3}(?P=f)[`~]*[ \t]*$|\Z)|`[^`\n]*`|(?P<comment><!--.*?(?:-->|\Z))", re.S | re.M)
+    r"^ {0,6}(?P<f>`{3,}(?![^\n]*`)|~{3,})[^\n]*\n.*?(?:^ {0,6}(?P=f)[`~]*[ \t]*$|\Z)|(?<!`)(?P<c>`+)(?!`)[^\n]*?(?<!`)(?P=c)(?!`)|(?P<comment><!--.*?(?:-->|\Z))", re.S | re.M)
 
 
 def normalize(text: str) -> str:
@@ -98,7 +103,7 @@ def section(text: str) -> list[str] | None:
         if head:
             if found is not None and len(head[1]) <= level:
                 break
-            if found is None and normalize(head[2]).startswith(HEADING):
+            if found is None and TITLE.match(unicodedata.normalize("NFKC", head[2])):
                 found, level = [], len(head[1])
             continue
         if found is not None:
@@ -165,23 +170,23 @@ def check_answers(body: str, files: list[str], procedure: list[str]) -> list[str
             problems.append(f"{number}. 見出しが「{LABELS[number]}」ではありません。問いの番号と見出しをそろえてください（答えの中の番号なら、字下げするか「-」にしてください）")
     must = {
         5: ("依存の定義", any(matches(f, DEPENDENCY_FILES) for f in files)),
-        10: ("ワークフローか手順", any(matches(f, PROCEDURE_FILES + procedure) for f in files)),
+        10: ("ワークフロー・手順・要求文のどれか", any(matches(f, PROCEDURE_FILES + procedure) for f in files)),
     }
     for number, label in LABELS.items():
         if number not in answers:
             problems.append(f"{number}. {label}: 答えがありません")
             continue
-        answer = normalize(answers[number])
+        answer = unicodedata.normalize("NFKC", answers[number])
         excuse = NOT_APPLICABLE.match(answer)
         if excuse:
             if number in ALWAYS:
-                problems.append(f"{number}. {label}: 「該当なし」にはできません。検索した語と件数を書いてください")
+                problems.append(f"{number}. {label}: 「該当なし」にはできません。その言葉で始めず、検索した語と件数から書いてください")
             elif number in must and must[number][1]:
                 problems.append(f"{number}. {label}: {must[number][0]}を変えているので「該当なし」にはできません。確かめたことを書いてください")
-            elif len(MARK_ONLY.sub("", answer[excuse.end():])) < MIN_REASON:
+            elif len(MARK_ONLY.sub("", normalize(answer[excuse.end():]))) < MIN_REASON:
                 problems.append(f"{number}. {label}: 「該当なし」の理由がありません")
-        elif len(MARK_ONLY.sub("", answer)) < MIN_ANSWER:
-            problems.append(f"{number}. {label}: 何を確かめたかが書かれていません（コードブロックの中は読まないので、文を1行足してください）")
+        elif len(MARK_ONLY.sub("", normalize(answer))) < MIN_ANSWER:
+            problems.append(f"{number}. {label}: 何を確かめたかが書かれていません。見出しと同じ行か、字下げした続きの行に書いてください（コードブロックの中は読みません）")
     return problems
 
 
