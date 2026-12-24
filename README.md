@@ -86,7 +86,8 @@ claude_skils/
 │   ├── generate-toc.sh                # 目次生成
 │   ├── github-slug.mjs                # GitHubスラグ生成
 │   ├── lint-skills.sh                 # スキル定義リント
-│   └── package-skills.py              # claude.ai用スキルzip生成
+│   ├── package-skills.py              # claude.ai用スキルzip生成
+│   └── test_pr_checks.py              # 作業時チェックの検査（pr_checks.py）の回帰テスト
 ├── CLAUDE.md                          # Claude Code用ガイド（スキル内部リソース）
 ├── README.md                          # このファイル
 ├── LICENSE                            # MITライセンス
@@ -97,7 +98,7 @@ claude_skils/
 │   │   └── references/
 │   ├── requirement-management/        # 要求管理スキル（YAMLレジストリ＋矛盾検証）
 │   │   ├── SKILL.md
-│   │   ├── scripts/                   # reqctl.py（検証・生成・影響分析）
+│   │   ├── scripts/                   # reqctl.py（検証・生成・影響分析）、pr_checks.py（作業時チェック）
 │   │   ├── assets/templates/
 │   │   └── references/
 │   ├── requirements-defining/         # 要件定義サブスキル（非推奨）

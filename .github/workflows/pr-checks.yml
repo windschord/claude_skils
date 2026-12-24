@@ -1,0 +1,47 @@
+# 作業時チェック。requirement-management が配る ci_pr_checks_template.yml と同じ内容で、検査の本体だけスキルの中のものを直接使う。
+# このリポジトリでは、スキルの手順とひな形も手順書とみなす（変えたら10を「該当なし」にできない）。
+name: pr-checks
+
+on:
+  pull_request:
+    # edited: 本文を直したとき。ready_for_review: 下書きをやめたとき（下書きの間は警告だけ）
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency: # 続けて本文を直したときは、最後の本文だけを見る
+  group: pr-checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  pr-checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: 問いの見出しが、CLAUDE.md とひな形でそろっていること
+        run: python3 -I sdd/requirement-management/scripts/pr_checks.py labels CLAUDE.md .github/PULL_REQUEST_TEMPLATE.md
+      - name: 答えが10個そろっていること
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          # イベントに入っている本文は、再実行すると古いままなので、今の本文を読み直す
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" > "$RUNNER_TEMP/pr.json"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files?per_page=100" --jq '.[] | .filename, (.previous_filename // empty)' > "$RUNNER_TEMP/files.txt"
+          python3 -I sdd/requirement-management/scripts/pr_checks.py answers --pr "$RUNNER_TEMP/pr.json" --files "$RUNNER_TEMP/files.txt" \
+            --procedure "*/SKILL.md" --procedure "*/references/*" --procedure "*/assets/templates/*" --procedure "agents/*.md"
+
+  pr-checks-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: 検査の回帰テスト
+        run: python3 scripts/test_pr_checks.py

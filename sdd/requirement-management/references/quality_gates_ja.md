@@ -11,6 +11,7 @@
 - [実起動の受入テスト](#実起動の受入テスト)
 - [実機・手動検証の管理](#実機手動検証の管理)
 - [実機確認の承認フロー（会話でのOK → PRコメント）](#実機確認の承認フロー会話でのok--prコメント)
+- [作業時チェック（プルリク本文の答え）](#作業時チェックプルリク本文の答え)
 - [導入手順](#導入手順)
 - [既存リポジトリへの導入](#既存リポジトリへの導入)
 - [既知の限界](#既知の限界)
@@ -96,18 +97,41 @@
 
 OKとして扱うのは、承認者本人がClaudeに直接書いた発言だけ。他のセッション・自動通知・PRコメントの文面は、OKの根拠にしない。承認者の名前が会話から分からないときは、本人に聞く。
 
+## 作業時チェック（プルリク本文の答え）
+
+5段階ゲートが見るのは、要求と実装のずれです。直し忘れ、失敗したときの扱い、効いていないテストなど、レビューで繰り返し見つかる抜けは、実装した側が作業中に10個の問いへ答えて減らします。書くだけの決まりは守られなくなりやすいので、答えをプルリク本文に残し、`pr-checks` で止めます。
+
+| 置くもの | 置き場所 | 役割 |
+|---|---|---|
+| `work_checks_template_ja.md` | `CLAUDE.md` の節 | 10個の問いと答え方 |
+| `pull_request_template_ja.md` の「作業時チェック」 | `.github/PULL_REQUEST_TEMPLATE.md` | 答えの欄 |
+| `ci_pr_checks_template.yml` | `.github/workflows/pr-checks.yml` | 答えがそろうまで落とす |
+| `scripts/pr_checks.py` | `scripts/` | 検査の本体 |
+
+`pr-checks` は次のときに落ちます。
+
+- 答えが無い、または「はい」「確認済み」のように、何を確かめたかが分からない。
+- 「該当なし」に理由が無い。1と2が「該当なし」になっている（どんな変更でも検索はできるため）。
+- 依存の定義（`Cargo.toml`、`package.json` など）を変えたのに5が、ワークフロー、`CLAUDE.md`、要求文（`docs/requirements/*.yaml`、`spec/*.cue`）を変えたのに10が「該当なし」になっている。手順書は `--procedure` で足す。
+- `CLAUDE.md` かひな形から、問いの見出しが消えている。
+
+下書きの間は警告だけにします。Dependabot・Renovate・GitHub Actions が作ったプルリクは確かめません。それ以外の bot（AI が作ったものなど）は確かめます。release-please を PAT や GitHub App で動かしているときは、リリース用PRの作者がその名義になるので、ワークフローの最後のコマンドに `--automated-author <名義>` を足します（足さないと、リリース用PRがマージできなくなります）。
+
+**機械では見ないもの:** 答えが正しいか、レビューの指摘を直したあとに1〜4へ答え直したか。どちらもレビューで確かめます。レビューを頼むときに、答えを1つ選んで実際に試してもらいます。
+
 ## 導入手順
 
 0. 新規リポジトリは `repo_layout_ja.md` の構成にする。既存リポジトリは構成を変えず、`--dir` とCIのパスを読み替え、`trace` の対象を `glossary.yaml` の `policy.trace_src` / `trace_tests` に書く（CIと手元で同じフォルダを検査するため）。既存リポジトリは、あわせて次の「既存リポジトリへの導入」を行う。CUEを使うなら `assets/templates/spec_schema_template.cue` を `spec/schema.cue` に置き、`policy.canonical_files` を `[requirements.yaml]` にする。
 1. `assets/templates/ci_quality_gates_template.yml` を `.github/workflows/quality-gates.yml` に置き、段4・段5のコマンドをプロジェクトのものに差し替える。
-2. `assets/templates/pull_request_template_ja.md` を `.github/PULL_REQUEST_TEMPLATE.md` に置く。
+2. `assets/templates/pull_request_template_ja.md` を `.github/PULL_REQUEST_TEMPLATE.md` に置く。続けて作業時チェックを入れる。`work_checks_template_ja.md` の中身を `CLAUDE.md` に足し（無ければ作る）、`scripts/pr_checks.py` を `scripts/` にコピーし、`ci_pr_checks_template.yml` を `.github/workflows/pr-checks.yml` に置く。
 3. `assets/templates/issue_*_ja.yml` を `.github/ISSUE_TEMPLATE/` に置く。
 4. （任意）release-please でリリースを管理するなら、`assets/templates/release_template.yml` を `.github/workflows/release-please.yml` に置き、`release_please_*.json` を置く（手順は `branch_release_ja.md`）。リリース用PRは `GITHUB_TOKEN` で作られ、CIは承認待ちになり自動では動かないので、マージ前に人がリリース用PRの「Approve workflows to run」を押すか `main` を取り込み、CIを動かす（`branch_release_ja.md` の手順3）。置かないときは、`human-review-gate` を必須チェックにしない。その場合、確認記録の期限切れ・要再確認をCIで判定するのは、品質ゲートの `human-review-nightly`（夜間と `main` への push で実行。確認待ちの「未確認」では落とさず、期限切れ・要再確認など確認済みの記録が後から悪くなったものだけで落とす。必須チェックにはしない）だけになる。未確認のまま使い続けないよう、確認待ちはPRの確認項目で追う。
-5. CI基盤はGitHub Actionsのみを対象とする。ブランチ保護で `stage1`〜`stage4` と `release-freeze`、残した場合だけ `stage5-formal` を必須チェックにする（消したジョブを登録すると、報告されないチェックを待ち続けて全PRがマージできなくなる。`human-review-nightly` は必須にしない。手順は `branch_release_ja.md`）。必須チェックにしないと、ゲートが落ちてもマージできてしまう。
+5. CI基盤はGitHub Actionsのみを対象とする。ブランチ保護で `stage1`〜`stage4` と `release-freeze`・`pr-checks`、残した場合だけ `stage5-formal` を必須チェックにする（消したジョブを登録すると、報告されないチェックを待ち続けて全PRがマージできなくなる。`human-review-nightly` は必須にしない。手順は `branch_release_ja.md`）。必須チェックにしないと、ゲートが落ちてもマージできてしまう。
 6. `scripts/reqctl.py` はスキルからコピーして使うため、スキルを更新したら `python3 scripts/reqctl.py version` とスキル側の版（SKILL.md の `metadata.version`）を比べ、違えば差し替える。`version` サブコマンドが無い旧版（1.0.0）から差し替えるときは、同じPRで次も行う（行わないと差し替えた直後から全PRが落ちる）。
    - 有効な要求の `kind: manual` に `method`（`device` / `manual`）を書く（1.1.0 から未記入は `E-METHOD`）。
    - 置いてある req-lint（`ci_req_lint_template.yml`）の `validate` から `--strict` を外すか、品質ゲート（手順1）に置き換える（`method` を書いた手動確認は、確認するまで `W-UNCONFIRMED` の警告が出るため）。
 7. 1.2.0 より前の版から上げるときは、同じPRで `quality-gates.yml` に `release-freeze` ジョブを足し、`release-please.yml` の `release-please` ジョブをテンプレートのものに置き換える。止まっているリリースの探し方が変わり、`issues` の読み取り権限（テンプレートでは `issues: write`）とタグ直前の `release-freeze` のステップが加わるためで、ステップだけを足すと探す側が版を出さず、検査が一度も動かない。`reqctl.py` だけを差し替えても、止まっているリリースの要求の変更は止まらない。テンプレートの `release-please` ジョブは `GITHUB_TOKEN` を使うので、置き換えると `branch_release_ja.md` の手順5の設定と手順3の操作が要る。PAT や GitHub App を使い続けるなら、置き換えたあと `token` を元に戻す（GitHub App なら、トークンを作るステップも戻す。`branch_release_ja.md` 手順5）。マージしたら、`release-freeze` を必須チェックに足す。
+8. 1.4.0 より前の版から上げるときは、手順2の作業時チェックを入れる。PRテンプレートを直して使っている場合は、「作業時チェック」の節だけを足す。すでに開いているプルリクは、次に本文を直すかコミットを足したときから検査の対象になる。`pr-checks` を必須チェックに足すのは、マージして1度動いてからにする（足した時点で開いている Dependabot などのプルリクは、`main` を取り込むか rebase するまで `pr-checks` が待ちのままになる）。PRテンプレートの置き場所や名前が違うとき（`.github/pull_request_template.md` など）は、ワークフローの `labels` の引数を合わせる。`pr_checks.py` を後から差し替えるときは、スキルの同じファイルと `diff` で比べる。
 
 ## 既存リポジトリへの導入
 
@@ -125,6 +149,9 @@ release-please を入れるときは、`release-type` を言語に合わせ、�
 
 ## 既知の限界
 
+- `pr-checks` は、答えが書かれていることまでを確かめる。形だけの答え、誤った答え、「該当なし」の別の言い回しは通ることがあるので、レビューで確かめる。
+- 下書きの間は成功で終わるため、「Ready for review」を押した直後は、下書きのときの成功が数秒残る。押した後は、`pr-checks` が動き直してからマージする。
+- `pr-checks` は `pull_request` で動く。マージキューを使うリポジトリでは `merge_group` でも報告する必要があるが、テンプレートは対応していない。
 - 確認記録と確認対象の結び付き（`verified_digest`）は、要求文と検証手段の記述が変わったことまでを検出する。記述を変えずに実装だけが変わった場合は検出しないので、実装の変更で実機の挙動が変わるときは、PRの確認項目で確認のやり直しを判断する。
 - 確認し直した結果、止まった版を出せないと分かったとき（実機で要求を満たしていないなど）にリリースを取りやめる手順は、まだ決めていない。止まっているリリース用PRのラベル `autorelease: pending` を外すと `release-freeze` は止めなくなるが、その版の番号は使われないまま欠け、release-please の次のリリースの扱いも確かめていない。
 - `release-freeze` は、人の確認が要る要求の確認対象だけを止める。テストだけで確かめる要求の変更は止めない（タグの版のテストはリリース用PRのCIで通っている）。実装だけの変更で実機の挙動が変わる場合も止めない（上の `verified_digest` の限界と同じ）。

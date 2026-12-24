@@ -1,8 +1,9 @@
 # 要求充足の品質ゲート（段1だけ先に実行し、通ったら段2〜5を並列で実行する）
 # 配置: .github/workflows/quality-gates.yml
 # 使い方: 段4・段5の run を、プロジェクトのコマンドに差し替える。
-#         ブランチ保護で stage1〜stage4 と release-freeze、残した場合だけ stage5-formal を必須チェックにする（human-review-nightly は除く）。
+#         ブランチ保護で stage1〜stage4 と release-freeze、pr-checks.yml の pr-checks、残した場合だけ stage5-formal を必須チェックにする（human-review-nightly は除く）。
 #         spec/model/ を使わない（形式検証をしない）プロジェクトは、stage5 を消す（消したジョブを必須チェックに登録すると、全PRがマージできなくなる）。
+# プルリク本文の「作業時チェック」は、別のワークフロー（ci_pr_checks_template.yml → pr-checks.yml）で確かめる。両方を置く。
 name: quality-gates
 
 on:

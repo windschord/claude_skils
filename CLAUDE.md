@@ -117,12 +117,15 @@ sdd-documentation（オーケストレーター）
   - `trace`: コード・テストの要求ID参照を突合（対象フォルダは `policy.trace_src` / `trace_tests`。登録したテストファイルにIDがあるかも確認）
   - `human-review`: 人の判断が要る箇所の一覧（`--check` で未確認・確認者なし・期限切れ・日付不正・要再確認・確認者不正なら exit 1）
   - `digest` / `version`: 実機確認の対象の指紋（`verified_digest`）／スクリプトの版
+- **scripts/pr_checks.py** - プルリク本文の「作業時チェック」の答えがそろっているかを確かめる（`answers`）／CLAUDE.md とPRテンプレートの見出しがそろっているかを確かめる（`labels`）。利用側の `scripts/` にコピーする。依存は標準ライブラリのみ
 - **assets/templates/requirements_registry_template_ja.yaml** - 要求レジストリ雛形
 - **assets/templates/glossary_template_ja.yaml** - 用語集・検査ポリシー雛形
 - **assets/templates/change_proposal_template_ja.md** - 変更提案レポート（承認ゲート用）
 - **assets/templates/pr_design_note_template_ja.md** - PR設計ノート（設計の唯一の記録先）
 - **assets/templates/ci_req_lint_template.yml** - CI設定例（`--strict` の簡易版。品質ゲート版を入れたら不要）
 - **assets/templates/ci_quality_gates_template.yml** - 要求充足の5段階品質ゲート（CI）
+- **assets/templates/work_checks_template_ja.md** - 作業時チェックの10個の問い（利用側の CLAUDE.md に入れる節）
+- **assets/templates/ci_pr_checks_template.yml** - プルリク本文に問いへの答えがそろっているかを見るCI（`pr-checks`）
 - **assets/templates/release_template.yml** - release-please のワークフロー（人の確認ゲート付き）
 - **assets/templates/release_please_config.json** / **release_please_manifest.json** - release-please の設定
 - **assets/templates/approval_comment_template_ja.md** - 実機・手動検証の承認記録（PRコメント）
@@ -255,7 +258,39 @@ sdd-documentation（オーケストレーター）
 - **scripts/package-skills.py** - claude.ai（チャット）の「設定 > 機能 > スキル」へアップロードするzipを生成する。`python3 scripts/package-skills.py [スキル名...] [--out DIR]`（既定の出力先は `dist/skills/`、gitignore対象）。SKILL.mdのフロントマターを検証し（nameとディレクトリ名の一致・description 1024文字以内・許可キーのみ）、スキルごとに `<スキル名>/` をルートとするzipを作る。スキル外を指す相対リンク（例: `../ai-code-review/...`）は zip内の `linked/` へ同梱してリンクを書き換える（リポジトリ内のファイルは変更しない）。`description` が「【非推奨】」で始まるスキルは配布対象から除く（スキル名を明示した場合と `--include-deprecated` 指定時は含める）。依存は標準ライブラリのみ
 - **.github/workflows/package-skills.yml** - PR/mainではzip生成を検証してArtifact保存、`v*` タグではGitHub Releaseへ添付（ハイフン付きタグ `v1.2.3-rc.1` はプレリリース）。手動実行（`workflow_dispatch`）はArtifact保存のみでReleaseは作らない。リリースは、ユーザーが `v*` タグを付与したことをトリガーにする（手順は `docs/development-guide.md` の「リリース手順」）
 
+### .github/workflows/pr-checks.yml + scripts/test_pr_checks.py（作業時チェック）
+- **.github/workflows/pr-checks.yml** - このリポジトリのプルリクで、本文の「作業時チェック」を確かめる（requirement-management の `scripts/pr_checks.py` を直接使う）
+- **scripts/test_pr_checks.py** - `pr_checks.py` の回帰テスト。下の「作業時チェック」の節が `work_checks_template_ja.md` と同じ文であることも確かめるので、問いを変えるときは両方を同時に直す
+
 > **注**: claude.aiのスキルはAPI・Claude Codeとは同期されない。利用環境ごとにアップロードが必要。
+
+## 作業時チェック
+
+コードか文書かを問わず、プルリクを作るときとレビューを頼む前に、次の問いへ答える。答えはプルリク本文の「作業時チェック」に、番号と見出しをそろえて1つずつ書く。空欄があると CI（`pr-checks`）が落ちる。
+
+毎回（1と2は必ず確かめる。3と4は、文書だけの変更のように動きが変わらないときだけ「該当なし: 理由」）:
+
+1. **同じ場所:** 入れた決まりや直した不具合と同じことが要る場所を、差分の外まで検索して当たったか（別の入口、別のプロトコル、起動時と再起動後、元に戻す側、ひな形）。
+2. **書いてあること:** 変えた動き・やめた言葉・足した名前で全文検索し、要求文・README・コメント・画面の文言を今の動きに合わせたか。実装が守っていないことを「守る」と書いていないか。
+3. **失敗したとき:** 途中の失敗・期限切れ・2回目の実行・再起動で何が残るか。「読めない」「つながらない」を「無い」「壊れた」「成功」として扱っていないか。待つ・見送る・印を残すなら、いつ終わるか。
+4. **壊して落ちるか:** この変更で足した動きを1つわざと壊し、テストか検査が落ちるのを見たか。
+
+当てはまるときだけ（当てはまらなければ「該当なし: 理由」）:
+
+5. **外の部品:** 既定値・上限・動きを、使う版の公式資料か実物で確かめたか。選んだ版より後に、関わる修正が出ていないか。
+6. **値の端:** 空・0・最大・型違い・制御文字・変換した後の値を試したか。
+7. **待つ・ためる:** 段階ごとと合計の両方に期限と上限があり、1つの相手が全体を使い切れないか。遅いだけの正常な相手まで切らないか。
+8. **認証・秘密・入力:** 足した機能を呼べる入口を全部挙げ、それぞれに認証があるか。漏れたとき、古い物に差し替えられたとき、相手が送信元を替えたときにも守れるか。
+9. **同時に触るデータ:** 確かめてから使うまでの間にほかの処理が変えられる値を挙げ、守り方を書いたか。
+10. **手順・規則・CI・要求文:** 書いた順に最初から最後まで実行したか（導入直後、旧版からの移行、再実行も）。取り消せない操作は検査の後か。今ある決まりと矛盾しないか。合否を決める数値があるか。
+
+答え方:
+
+- 「はい」「確認済み」ではなく、確かめたことを書く（検索した語と件数、壊した箇所と落ちたテスト名など）。答えの中で番号を使うときは、字下げするか「-」にする。依存の定義を変えたら5、ワークフロー・手順書・要求文を変えたら10は「該当なし」にできない。
+- レビューの指摘を直したら、その差分でもう一度1〜4に答え、指摘への返信に書く（CI では確かめられない）。
+- レビューを頼むときは、答えのうち1つを選んで実際に確かめてもらう。
+- 直していない弱点は、公開リポジトリの本文に書かず、持ち主に直接伝える。
+- API やコマンドでプルリクを作るとひな形が入らないので、本文に自分で「## 作業時チェック」の欄を入れる。
 
 ## デバッグ・エラー修正の必須プロセス
 

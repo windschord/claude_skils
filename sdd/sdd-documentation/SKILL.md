@@ -216,7 +216,7 @@ docs/sdd/
 
 要求・ストーリーと実装のずれを機械的に止める工程。詳細は `requirement-management/references/quality_gates_ja.md`。
 
-1. 初回のみ: 品質ゲートのCI・PR/Issueテンプレート・リリース用ワークフローを対象リポジトリに配置し、ブランチ保護で必須化する（ブランチとバージョンの方針は `requirement-management/references/branch_release_ja.md`。配置はユーザー承認後）。
+1. 初回のみ: 品質ゲートのCI・PR/Issueテンプレート・作業時チェック（CLAUDE.md の10個の問いと `pr-checks`）・リリース用ワークフローを対象リポジトリに配置し、ブランチ保護で必須化する（ブランチとバージョンの方針は `requirement-management/references/branch_release_ja.md`。配置はユーザー承認後）。
 2. 5段階ゲート（段5の形式検証は `spec/model/` の変更時＋毎晩の全体検証）を実行する（段1が先、通ったら段2〜5は並列）。すべて通す。失敗したら、その段の原因を直してから再実行する。
 3. `reqctl.py human-review` の一覧（未確認の実機・手動検証、期限切れ、要求欠落の疑い）をユーザーに提示し、承認を得る。**承認なしに完了としない。実機・手動の確認と承認は人（ユーザー）がClaudeに会話で直接OKを伝え、ClaudeがPRに承認記録を残す。OKなしに確認日・確認者を書かない。**
 
