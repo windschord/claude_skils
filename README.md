@@ -18,7 +18,7 @@ Claude Code用のスキルコレクションです。各スキルは独立した
 
 詳しい導入手順は[はじめに](docs/getting-started.md)を参照してください。
 
-claude.ai（チャット）でも、このリポジトリをマーケットプレイスとして追加して使えます。「カスタマイズ > プラグイン」の「追加 > マーケットプレイスを追加」で、`windschord/claude_skils` を入力してください。
+claude.ai（チャット）でも、このリポジトリをマーケットプレイスとして追加して使えます。[プラグインのページ](https://claude.ai/customize/plugins)の「追加 > マーケットプレイスを追加」で、`windschord/claude_skils` を入力してください。
 
 ## 利用可能なスキル
 
