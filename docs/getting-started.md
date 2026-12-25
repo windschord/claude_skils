@@ -32,21 +32,22 @@ git clone https://github.com/windschord/claude_skils.git
 
 ### claude.ai（チャット）で使う場合
 
-claude.aiのチャットでは、スキルをzipでアップロードします。zipはスクリプトで生成できます。
+claude.aiのWeb版とデスクトップアプリでは、このリポジトリをマーケットプレイスとして追加し、使いたいプラグインを選びます。
 
-```bash
-python3 scripts/package-skills.py                 # 非推奨を除く全スキルを dist/skills/ へ出力
-python3 scripts/package-skills.py task-planning   # 指定スキルのみ
-```
+1. 「設定 > 機能」で、「コード実行とファイル作成」がオンになっていることを確認します（画面によっては「ファイルの作成と編集」と表示されます）
+2. 左のサイドバーから「カスタマイズ」を開き、「プラグイン」タブへ移ります
+3. 「追加 > マーケットプレイスを追加」を選び、「リポジトリから追加」に `windschord/claude_skils` を入力します
+4. 「発見」タブで使いたいプラグインを選び、「追加」を押します
 
-`description` が「【非推奨】」で始まるスキルは、配布用のzipに含まれません。含めたい場合は、スキル名を指定するか `--include-deprecated` を付けてください。
+追加した後は、チャットで `/` を入力すると、プラグインのスキルが一覧に出ます。
 
-1. 生成した `dist/skills/<スキル名>.zip` を用意します（`v*` タグを push すると GitHub Release にも添付されます）
-2. claude.aiの「設定 > 機能 > スキル」からzipをアップロードします
-3. スキルを更新したときは、zipを再生成して同じ手順でアップロードし直します
+- **更新:** 追加したマーケットプレイスの「Check for updates」で、リポジトリの新しい内容を取り込みます。「Sync automatically」をオンにすると、自動で取り込まれます。
+- **使えるもの:** チャットで動くのはスキルだけです。`task-executing` などのエージェントは、CoworkとClaude Codeで動きます。
+- **ほかの環境:** 追加したプラグインは、同じアカウントのCoworkとClaude Codeでも使えます。Claude Codeのコマンドで追加したプラグインは、claude.aiには反映されません。
+- **一覧に出ないスキル:** `key-needs-interview` と `project-phase-risk-audit` は、`.claude-plugin/marketplace.json` に登録していないため、この方法では追加できません。
+- **以前にzipで追加したスキル:** プラグインとは別に残ります。プラグインに切り替えたら、「カスタマイズ > スキル」で古いほうを削除してください。
 
-> **注意**: claude.aiのスキルはAPI（`/v1/skills`）やClaude Codeとは同期されません。利用する環境ごとにアップロードが必要です。
-> 他スキルへの相対リンク（例: `../ai-code-review/...`）は、zip内の `linked/` に同梱されリンクが書き換わります。
+TeamプランとEnterpriseプランでは、組織の設定によって、マーケットプレイスを追加できないことがあります。画面と手順の詳細は、公式の[プラグインの説明](https://claude.com/docs/plugins/overview)を参照してください。
 
 ## クイックスタート
 

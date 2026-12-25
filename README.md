@@ -18,13 +18,7 @@ Claude Code用のスキルコレクションです。各スキルは独立した
 
 詳しい導入手順は[はじめに](docs/getting-started.md)を参照してください。
 
-claude.ai（チャット）で使う場合は、スキルをzipにしてアップロードします。
-
-```bash
-python3 scripts/package-skills.py   # dist/skills/<スキル名>.zip を生成
-```
-
-生成したzipを「設定 > 機能 > スキル」からアップロードしてください。`v*` タグを push すると、zipがGitHub Releaseにも添付されます。
+claude.ai（チャット）でも、このリポジトリをマーケットプレイスとして追加して使えます。「カスタマイズ > プラグイン」の「追加 > マーケットプレイスを追加」で、`windschord/claude_skils` を入力してください。
 
 ## 利用可能なスキル
 
@@ -88,7 +82,6 @@ claude_skils/
 │   ├── generate-toc.sh                # 目次生成
 │   ├── github-slug.mjs                # GitHubスラグ生成
 │   ├── lint-skills.sh                 # スキル定義リント
-│   ├── package-skills.py              # claude.ai用スキルzip生成
 │   └── test_pr_checks.py              # 作業時チェックの検査（pr_checks.py）の回帰テスト
 ├── CLAUDE.md                          # Claude Code用ガイド（スキル内部リソース）
 ├── README.md                          # このファイル
