@@ -159,6 +159,9 @@ sdd-documentation（オーケストレーター）
 - **references/review_guide_ja.md** - レビューガイド
 - **references/rereview_guide_ja.md** - 再レビューガイド
 
+### agents/reviewer.md（レビュー役）
+- **agents/reviewer.md** - 差分を読むだけでレビューするエージェント（model: opus、`ai-code-review:reviewer` として Agent tool の subagent_type に指定）。道具を絞り、CLAUDE.md を自動で読み込まないので、呼び出しが軽い。どのプラグインからも使えるよう `agents/` に置く。最終確認などで別のモデルを使うときは、呼び出し時の `model` で切り替える
+
 ### code-quality/self-review/
 - **SKILL.md** - スキル定義ファイル（サブエージェント並列によるローカル変更の6観点セルフレビュー）
 - **assets/templates/self_review_report_template_ja.md** - セルフレビューレポートテンプレート

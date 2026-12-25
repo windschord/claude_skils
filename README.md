@@ -41,6 +41,7 @@ python3 scripts/package-skills.py   # dist/skills/<スキル名>.zip を生成
 | **コード品質** | ai-code-review | セキュリティ・可読性等6観点からのPRレビュー |
 | | self-review | サブエージェント並列によるローカル変更の6観点セルフレビュー |
 | | pr-comment-fixer | PRレビューコメントの自動検出・修正 |
+| | reviewer（エージェント） | 差分を読むだけでレビューする軽いサブエージェント（`agents/reviewer.md`） |
 | **運用・監視** | health-check | インフラメトリクスの定期調査・健全性評価 |
 | | incident-rca | なぜなぜ分析によるインシデント根本原因特定 |
 | | ipa-nfr-workflow | ヒアリング→IPAマッピング→CUEデータ管理→顧客レビュー用Excel→指摘取込→運用設計書（Word）の一貫ワークフロー |
@@ -81,6 +82,7 @@ claude_skils/
 ├── agents/                            # エージェント定義
 │   ├── orchestrator.md               # オーケストレーター（親セッション）
 │   ├── manager.md                    # マネージャー（子セッション）
+│   ├── reviewer.md                   # レビュー役（読むだけ。プルリクのレビューと最終確認）
 │   └── task-executing.md              # タスク実行エージェント（孫としても動作）
 ├── scripts/                           # ユーティリティスクリプト
 │   ├── generate-toc.sh                # 目次生成
