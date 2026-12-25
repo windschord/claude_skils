@@ -94,6 +94,15 @@
       ]
     },
     {
+      "name": "key-needs-interview",
+      "description": "キーニーズ法（梅澤理論）に基づいて深掘りヒアリングを行い、会話ログを保存し、強さ×未充足度の2軸で分析するスキルです。新商品・サービスのニーズ発掘や、既存ヒアリングログの分析に使用します。",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./interview/key-needs-interview"
+      ]
+    },
+    {
       "name": "ai-code-review",
       "description": "指定されたPRをセキュリティ、ドキュメントとの乖離、可読性・複雑度、ライブラリ選定の4観点でレビューし、人間向け・AI向けの2形式でPRにコメントを投稿します。初回レビューおよび修正後の再レビューに対応。",
       "source": "./",
@@ -109,6 +118,15 @@
       "strict": false,
       "skills": [
         "./operations/health-check"
+      ]
+    },
+    {
+      "name": "project-phase-risk-audit",
+      "description": "大規模システムリプレース・移行プロジェクトの潜在リスクを、マルチベンダー管理に長けたPMOの視点で洗い出すスキルです。4視点の分析フレームワークで「ベンダー間の隙間」「業務影響」「異常系」の死角を特定し、リスク表とキラークエスチョンを生成します。要件定義・運用設計・負荷試験の各フェーズに特化したフレームワークへ切り替えられます。",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./project-management/project-phase-risk-audit"
       ]
     },
     {

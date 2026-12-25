@@ -44,7 +44,6 @@ claude.aiのWeb版とデスクトップアプリでは、このリポジトリ�
 - **更新:** 追加したマーケットプレイスの「Check for updates」で、リポジトリの新しい内容を取り込みます。「Sync automatically」をオンにすると、自動で取り込まれます。
 - **使えるもの:** チャットとCoworkが分かれている画面では、チャットで動くのはスキルだけです。`task-executing` などのエージェントは、CoworkとClaude Codeで使います。
 - **ほかの環境:** 追加したプラグインは、同じアカウントでサインインしたCoworkとClaude Codeでも使えます。Claude Codeのコマンドで追加したプラグインは、claude.aiには反映されません。
-- **一覧に出ないスキル:** `key-needs-interview` と `project-phase-risk-audit` は、`.claude-plugin/marketplace.json` に登録していないため、この方法では追加できません。
 - **以前にzipで追加したスキル:** プラグインに切り替えた後、同じスキルが2つ並ぶときは、[スキルの一覧](https://claude.ai/customize/skills/yours)で古いほうを削除してください。
 
 TeamプランとEnterpriseプランでは、手順1の設定は組織のオーナーが行います。また、組織の設定によって、マーケットプレイスを追加できないことがあります。画面と手順の詳細は、公式の[プラグインの説明](https://claude.com/docs/plugins/overview)を参照してください。

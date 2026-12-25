@@ -48,7 +48,7 @@ my-new-skill/
 
 ### 4. marketplace.jsonに追加
 
-`.claude-plugin/marketplace.json`の`plugins`配列に追加します:
+`.claude-plugin/marketplace.json`の`plugins`配列に追加します。追加を忘れると、一覧やREADMEに載せても、マーケットプレイスからは入れられません:
 
 ```json
 {
