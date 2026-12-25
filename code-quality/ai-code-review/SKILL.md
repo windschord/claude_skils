@@ -470,7 +470,7 @@ gh api repos/{owner}/{repo}/pulls/{PR番号}/reviews \
 2. 変更が3つ以上の独立したモジュール/ディレクトリにまたがる
 3. 各モジュールの変更が独立してレビュー可能
 
-使えるエージェントの一覧に `reviewer`（`ai-code-review:reviewer` など）があれば、レビュアーの `subagent_type` に指定する。
+使えるエージェントの一覧に `reviewer`（`ai-code-review:reviewer` など）があれば、レビュアーの `subagent_type` に指定する（既定のモデルは Opus。変えるときは `model` も指定する）。
 
 ### チーム構成例
 
