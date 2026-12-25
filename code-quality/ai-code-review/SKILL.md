@@ -2,7 +2,7 @@
 name: ai-code-review
 description: 指定されたPRを6観点（セキュリティ、ドキュメント乖離、可読性、ライブラリ選定、PR説明、既知脆弱性）でレビューし、人間向け・AI向けの2形式でPRにコメントする。初回レビューおよび修正後の再レビューに使用する。Do NOT use for レビューコメントへの修正適用（pr-comment-fixerを使用すること）。
 metadata:
-  version: "1.2.0"
+  version: "1.2.1"
 ---
 
 # AIコードレビュースキル
@@ -469,6 +469,8 @@ gh api repos/{owner}/{repo}/pulls/{PR番号}/reviews \
 1. 変更ファイル数が10以上
 2. 変更が3つ以上の独立したモジュール/ディレクトリにまたがる
 3. 各モジュールの変更が独立してレビュー可能
+
+使えるエージェントの一覧に `reviewer`（`ai-code-review:reviewer` など）があれば、レビュアーの `subagent_type` に指定する（既定のモデルは Opus。変えるときは `model` も指定する）。
 
 ### チーム構成例
 

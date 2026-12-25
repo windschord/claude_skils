@@ -419,6 +419,10 @@ PR #123 を再レビューしてください
 - 指摘の重大度分類（critical/warning/suggestion/nitpick）
 - 大規模PRでのエージェントチームによる並列レビュー
 
+**レビュー役（`reviewer` エージェント）:**
+
+`agents/reviewer.md` は、差分を読むだけのサブエージェントです。PRに投稿せず、結果を呼び出し元に返します。Claude CodeのAgent toolで `subagent_type: "ai-code-review:reviewer"` を指定して使います。既定のモデルはOpusで、呼び出し時の `model` で変えられます。`claude.ai` のチャットでは使えません。
+
 ---
 
 ### things-url

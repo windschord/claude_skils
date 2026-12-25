@@ -159,6 +159,9 @@ sdd-documentation（オーケストレーター）
 - **references/review_guide_ja.md** - レビューガイド
 - **references/rereview_guide_ja.md** - 再レビューガイド
 
+### agents/reviewer.md（レビュー役）
+- **agents/reviewer.md** - 差分を読むだけでレビューするエージェント（model: opus、`ai-code-review:reviewer` として Agent tool の subagent_type に指定）。道具を絞り、CLAUDE.md を自動で読み込まないので、呼び出しが軽い。どのプラグインからも使えるよう `agents/` に置く。最終確認などで別のモデルを使うときは、呼び出し時の `model` で切り替える
+
 ### code-quality/self-review/
 - **SKILL.md** - スキル定義ファイル（サブエージェント並列によるローカル変更の6観点セルフレビュー）
 - **assets/templates/self_review_report_template_ja.md** - セルフレビューレポートテンプレート
@@ -240,7 +243,7 @@ sdd-documentation（オーケストレーター）
 - **references/sdd_integration_ja.md** - SDDフェーズ別活用ガイド（要求管理／タスク計画／設計／実装／レビュー／トラブルシューティング）
 - **assets/templates/impact_analysis_note_template_ja.md** - 影響範囲調査ノート（PR設計ノート・Issue本文に貼る）
 
-> **注**: コードベースを調べるスキル（requirement-management / task-planning / sdd-documentation / sdd-troubleshooting / ai-code-review / self-review）は、graphify の使い方をそれぞれの中に書く。`agents/task-executing.md` と、サブエージェントへのプロンプト例（`agent_teams_guide_ja.md`）も同じ。zip単体でアップロードした環境でも手順が通じるようにするためで、graphify-codebase へのリンクは張らず、スキル名で案内する（別カテゴリへのリンクはzipに同梱されない）。共通の手順（固定した版 `graphifyy==0.9.132` でのセットアップ・手元の除外設定・`graphify update .`・実コードでの確認・Grep/Read への切り替え）を変えるときは、全部を同時に直す。
+> **注**: コードベースを調べるスキル（requirement-management / task-planning / sdd-documentation / sdd-troubleshooting / ai-code-review / self-review）は、graphify の使い方をそれぞれの中に書く。`agents/task-executing.md` と、サブエージェントへのプロンプト例（`agent_teams_guide_ja.md`）も同じ。例外は `agents/reviewer.md` で、読むだけの役なので graphify を動かさず、影響先は呼び出し元が調べて渡すか検索でたどる。zip単体でアップロードした環境でも手順が通じるようにするためで、graphify-codebase へのリンクは張らず、スキル名で案内する（別カテゴリへのリンクはzipに同梱されない）。共通の手順（固定した版 `graphifyy==0.9.132` でのセットアップ・手元の除外設定・`graphify update .`・実コードでの確認・Grep/Read への切り替え）を変えるときは、全部を同時に直す。
 
 ### saas/saas-spec-document/
 - **SKILL.md** - SaaSサービス仕様書作成スキル（経済産業省ガイドライン準拠）
