@@ -1017,20 +1017,37 @@ def _link_list(ids) -> str:
     return ", ".join(ids) if ids else "-"
 
 
-def _inline(value) -> str:
-    """Markdown の1行に収まる文字列にする（値の改行は `<br>`、前後の改行は落とす）."""
-    text = "" if value is None else str(value)
-    return re.sub(r"\r\n|\r|\n", "<br>", text.strip("\r\n"))
+CODE_SPAN_RE = re.compile(r"(?<![\\`])(`+)(?!`).*?(?<!`)\1(?!`)", re.DOTALL)  # Markdown のコード（`...`）
+
+
+def _inline(value, cell: bool = False) -> str:
+    """Markdown の1行に収まる文字列にする（前後の改行は落とす）. cell=True なら表のセル用に `|` も変換する.
+
+    地の文: 改行は `<br>` にする。`|` は列の区切りと読まれないよう `\\|` にし、直前の `\\` は倍にして元の値を保つ。
+    改行の直前の `\\` は、`<br>` の `<` を打ち消さないよう間に空白を入れる。
+    コードの中: `\\` も `<br>` もそのまま表示されるので、改行は空白にし、`|` には `\\` を1つだけ足す。
+    """
+    text = ("" if value is None else str(value)).strip("\r\n")
+
+    def plain(part: str) -> str:
+        if cell:
+            part = re.sub(r"(\\*)\|", lambda m: m[1] * 2 + r"\|", part)
+        return re.sub(r"(\\?)(?:\r\n|\r|\n)", lambda m: "\\ <br>" if m[1] else "<br>", part)
+
+    def code(part: str) -> str:
+        part = re.sub(r"\r\n|\r|\n", " ", part)
+        return part.replace("|", r"\|") if cell else part
+
+    out, pos = [], 0
+    for m in CODE_SPAN_RE.finditer(text):
+        out += [plain(text[pos:m.start()]), code(m[0])]
+        pos = m.end()
+    return "".join(out) + plain(text[pos:])
 
 
 def _row(*cells) -> str:
-    """Markdown の表の1行を作る.
-
-    セルの中の `|` は列の区切りと読まれないよう `\\|` にする。直前の `\\` は、エスケープの相手が
-    変わらないよう倍にする。
-    """
-    return "| " + " | ".join(
-        re.sub(r"(\\*)\|", lambda m: m[1] * 2 + r"\|", _inline(c)) for c in cells) + " |"
+    """Markdown の表の1行を作る（セルの中の `|` と改行は `_inline` で変換する）."""
+    return "| " + " | ".join(_inline(c, cell=True) for c in cells) + " |"
 
 
 def gen_index(reg: Registry) -> str:

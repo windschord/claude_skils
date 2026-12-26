@@ -311,17 +311,23 @@ class CheckTests(Case):
 class Tables(Case):
     @staticmethod
     def split(line):
-        """GFM の規則（`\\` の次の1文字は区切りにしない）で、表の1行をセルに分ける。"""
-        return [c.strip() for c in re.findall(r"((?:\\.|[^|\\])*)\|", line)[1:]]
+        """GitHub の規則（直前が `\\` の `|` は区切りにしない）で、表の1行をセルに分ける。"""
+        return [c.strip() for c in re.split(r"(?<!\\)\|", line)[1:-1]]
 
     def test_escape(self):
         for value, cell in (("a|b", r"a\|b"), (r"a\|b", r"a\\\|b"), ("a\nb", "a<br>b"), ("a\r\nb\rc", "a<br>b<br>c"),
-                            ("a\n\nb\n", "a<br><br>b"), ("|", r"\|"), (None, ""), ("", ""), (3, "3"), ("a\\", "a\\")):
+                            ("a\n\nb\n", "a<br><br>b"), ("|", r"\|"), (None, ""), ("", ""), (3, "3"), ("a\\", "a\\"),
+                            # 改行の直前の `\\` が <br> を打ち消さない
+                            ("a\\\nb", "a\\ <br>b"), ("a\\\r\nb", "a\\ <br>b"),
+                            # コードの中は `\\` がそのまま表示されるので、足すのは1つだけ
+                            (r"`a|b`", r"`a\|b`"), (r"`a\|b`", r"`a\\|b`"), ("`a\nb`", "`a b`"),
+                            (r"x\|`a\|b`|", r"x\\\|`a\\|b`\|"), (r"``a`|b``|", r"``a`\|b``\|"),
+                            (r"`閉じない|", r"`閉じない\|"), (r"\`a\|b`", r"\`a\\\|b`")):
             with self.subTest(value):
                 self.assertEqual(reqctl._row(value, "次"), f"| {cell} | 次 |")
 
     def test_every_table_keeps_its_columns(self):
-        nasty = "甲|乙\n丙\\|丁\n"
+        nasty = "甲|乙\n丙\\|丁\\\n`甲\\|乙`\n"
         story = {**STORY, "as_a": nasty, "i_want": nasty, "so_that": nasty}
         rationale = {**req()["rationale"], "why": nasty * 3, "retired_why": nasty}
         statement = f"{nasty}の時、システムは保存しなければならない"
