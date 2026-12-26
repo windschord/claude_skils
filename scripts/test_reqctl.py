@@ -260,6 +260,8 @@ class Conflicts(Case):
         self.assertFinds((self.NUM, "REQ-0003"))
         self.write(req(1, **low), req(3, **ne))
         self.assertClean()
+        self.write(req(1, **low), req(2, **high), req(3, measures=ne["measures"] * 2))
+        self.assertFinds((self.NUM, "REQ-0003"))  # 同じ != を2回書いても、報告は1件
         # 値を確定させている要求の一部とだけ衝突を宣言しても、報告は消えない
         self.write(req(1, **self.accept(3, **low)), req(2, **high), req(3, **self.accept(1, **ne)))
         self.assertFinds((self.NUM, "REQ-0003"))

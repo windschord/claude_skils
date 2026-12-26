@@ -9,9 +9,10 @@ permissions:
 
 jobs:
   reqctl-test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # ubuntu-latest（26.04）には Python 3.9 が用意されていない
     timeout-minutes: 5
     strategy:
+      fail-fast: false # 片方の版が落ちても、もう片方の結果を見る
       matrix:
         python-version: ["3.9", "3.13"] # スキルが対応する最も古い版と、新しい版
     steps:

@@ -153,7 +153,7 @@ forbids:
 
 - 同じ `key` に異なる `value` を主張すると `E-CONFLICT-FACT`（1つの要求の中でも同じ）
 - ある `key=value` を `asserts` する要求と `forbids` する要求が同居すると `E-CONFLICT-FACT`（1つの要求の中でも同じ）
-- `value` は型も含めて比べる（`[1]` と `"[1]"`、`true` と `1` は別の値）
+- `value` は型も含めて比べる（`[1]` と `"[1]"`、`true` と `1` は別の値。数値の `1` と `1.0` は同じ値）
 - 複数値が正当な場合（例: 対応する認証要素の列挙）は `policy.multi_value_keys` に登録する
 
 ## 記述例
