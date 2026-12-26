@@ -1025,7 +1025,8 @@ def _inline(value, cell: bool = False) -> str:
 
     地の文: 改行は `<br>` にする。`|` は列の区切りと読まれないよう `\\|` にし、直前の `\\` は倍にして元の値を保つ。
     改行の直前の `\\` は、`<br>` の `<` を打ち消さないよう間に空白を入れる。
-    コードの中: `\\` も `<br>` もそのまま表示されるので、改行は空白にし、`|` には `\\` を1つだけ足す。
+    コードの中: `<br>` はそのまま表示されるので、改行は空白にする。`|` の直前に `\\` があるコードは、
+    `\\\\|` を区切りと読む表示ソフトと読まないものがあるため、どちらでも列が割れない `<code>` と文字参照で書く。
     """
     text = ("" if value is None else str(value)).strip("\r\n")
 
@@ -1036,6 +1037,11 @@ def _inline(value, cell: bool = False) -> str:
 
     def code(part: str) -> str:
         part = re.sub(r"\r\n|\r|\n", " ", part)
+        if cell and r"\|" in part:
+            body = part.strip("`")
+            if body.startswith(" ") and body.endswith(" ") and body.strip():
+                body = body[1:-1]  # Markdown と同じく、両端の空白を1つずつ落とす
+            return "<code>" + re.sub(r"[!-/:-@\[-`{-~]", lambda m: f"&#{ord(m[0])};", body) + "</code>"
         return part.replace("|", r"\|") if cell else part
 
     out, pos = [], 0

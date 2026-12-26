@@ -311,20 +311,24 @@ class CheckTests(Case):
 class Tables(Case):
     @staticmethod
     def split(line):
-        """GitHub の規則（直前が `\\` の `|` は区切りにしない）で、表の1行をセルに分ける。"""
-        return [c.strip() for c in re.split(r"(?<!\\)\|", line)[1:-1]]
+        """表の1行をセルに分ける。表示ソフトで違う2つの規則（直前が `\\` なら区切りにしない／`\\` と次の1文字を組で読む）の結果を返す。"""
+        return ([c.strip() for c in re.split(r"(?<!\\)\|", line)[1:-1]],
+                [c.strip() for c in re.findall(r"((?:\\.|[^|\\])*)\|", line)[1:]])
 
     def test_escape(self):
         for value, cell in (("a|b", r"a\|b"), (r"a\|b", r"a\\\|b"), ("a\nb", "a<br>b"), ("a\r\nb\rc", "a<br>b<br>c"),
                             ("a\n\nb\n", "a<br><br>b"), ("|", r"\|"), (None, ""), ("", ""), (3, "3"), ("a\\", "a\\"),
                             # 改行の直前の `\\` が <br> を打ち消さない
                             ("a\\\nb", "a\\ <br>b"), ("a\\\r\nb", "a\\ <br>b"),
-                            # コードの中は `\\` がそのまま表示されるので、足すのは1つだけ
-                            (r"`a|b`", r"`a\|b`"), (r"`a\|b`", r"`a\\|b`"), ("`a\nb`", "`a b`"),
-                            (r"x\|`a\|b`|", r"x\\\|`a\\|b`\|"), (r"``a`|b``|", r"``a`\|b``\|"),
+                            # コードの中は `\\` がそのまま表示されるので倍にせず、縦線の直前にあるときは文字参照で書く
+                            (r"`a|b`", r"`a\|b`"), (r"`a\|b`", "<code>a&#92;&#124;b</code>"), ("`a\nb`", "`a b`"),
+                            (r"`` `<a>\| ``", "<code>&#96;&#60;a&#62;&#92;&#124;</code>"),
+                            (r"x\|`a\|b`|", r"x\\\|<code>a&#92;&#124;b</code>\|"), (r"``a`|b``|", r"``a`\|b``\|"),
                             (r"`閉じない|", r"`閉じない\|"), (r"\`a\|b`", r"\`a\\\|b`")):
             with self.subTest(value):
-                self.assertEqual(reqctl._row(value, "次"), f"| {cell} | 次 |")
+                row = reqctl._row(value, "次")
+                self.assertEqual(row, f"| {cell} | 次 |")
+                self.assertEqual([len(cells) for cells in self.split(row)], [2, 2])
 
     def test_every_table_keeps_its_columns(self):
         nasty = "甲|乙\n丙\\|丁\\\n`甲\\|乙`\n"
@@ -347,8 +351,8 @@ class Tables(Case):
                     columns = None
                     continue
                 if columns is None:
-                    columns, tables = len(self.split(line)), tables + 1
-                self.assertEqual(len(self.split(line)), columns, line)
+                    columns, tables = line.count("|") - 1, tables + 1  # 見出しの行
+                self.assertEqual([len(cells) for cells in self.split(line)], [columns] * 2, line)
         self.assertEqual(tables, 5)
 
     def test_ordinary_values_are_unchanged(self):
