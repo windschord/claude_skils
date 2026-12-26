@@ -13,7 +13,7 @@ mkdir -p my-new-skill/assets/templates
 
 ### 2. SKILL.mdを作成
 
-スキルのルートにSKILL.mdを作成します。これはClaude Codeが読み込むスキル定義ファイルです。
+スキルのルートにSKILL.mdを作成します。これはClaude Codeが読み込むスキル定義ファイルです。`name` は、スキルのディレクトリ名と同じにします。違っていると、CIの `skill-lint` が失敗します。
 
 ```markdown
 ---

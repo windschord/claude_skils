@@ -92,7 +92,11 @@ while IFS= read -r skill_file; do
   frontmatter=$(awk 'NR==1{next} /^---$/{exit} {print}' "$skill_file")
 
   # Check name field (|| true prevents exit under set -euo pipefail when missing)
-  name_value=$(echo "$frontmatter" | grep -E '^name:' | head -1 | sed 's/^name:[[:space:]]*//' || true)
+  # Strip trailing comment/whitespace and surrounding quotes so valid YAML spellings compare equal
+  name_value=$(echo "$frontmatter" | grep -E '^name:' | head -1 | sed -E \
+    -e 's/^name:[[:space:]]*//' -e 's/[[:space:]]+#.*$//' -e 's/[[:space:]]+$//' \
+    -e 's/^"(.*)"$/\1/' -e "s/^'(.*)'\$/\1/" || true)
+  dir_name=$(basename "$(dirname "$skill_file")")
   if [ -z "$name_value" ]; then
     err "$rel_path: Missing 'name' field in frontmatter"
   else
@@ -105,7 +109,12 @@ while IFS= read -r skill_file; do
     if [ "$name_len" -gt 64 ]; then
       warn "$rel_path: name is ${name_len} chars (limit: 64)"
     fi
-    ok "$rel_path: name='${name_value}'"
+    # Must match the directory name (error: this fails CI)
+    if [ "$name_value" != "$dir_name" ]; then
+      err "$rel_path: name '$name_value' does not match directory name '$dir_name'"
+    else
+      ok "$rel_path: name='${name_value}'"
+    fi
   fi
 
   # Check description field (|| true prevents exit under set -euo pipefail when missing)
