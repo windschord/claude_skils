@@ -38,7 +38,7 @@ except ImportError:  # pragma: no cover
 # 定数
 # --------------------------------------------------------------------------
 
-REQCTL_VERSION = "1.4.0"  # スキルの requirement-management の版と揃える
+REQCTL_VERSION = "1.5.0"  # スキルの requirement-management の版と揃える
 
 REQ_ID_RE = re.compile(r"^REQ-\d{3,}$")
 US_ID_RE = re.compile(r"^US-\d{3,}$")
@@ -97,7 +97,7 @@ MAP_ELEMENT_FIELDS = ("verification", "measures", "asserts", "forbids")
 # 要素が文字列でなければならないフィールド（辞書・集合の検索キーに使うため）
 STR_ELEMENT_FIELDS = (
     "stories", "depends_on", "refines", "supersedes", "conflicts_with",
-    "terms", "tags", "design_refs",
+    "terms", "tags", "design_refs", "aliases",
 )
 REQ_MAP_FIELDS = ("rationale",)
 REQ_STR_FIELDS = ("id", "title", "statement", "type", "status", "priority")
@@ -300,9 +300,9 @@ def normalize_policy(reg: "Registry") -> None:
 
     for field in ("multi_value_keys", "ambiguous_words", "human_verifiers",
                   "canonical_files", "trace_src", "trace_tests", "trace_exclude"):
-        value = policy.get(field)
-        if value is None:
+        if field not in policy:
             continue
+        value = policy[field]
         if not isinstance(value, list):
             reg.type_errors.append(finding(
                 LEVEL_ERROR, "E-SCHEMA", "policy",
@@ -321,6 +321,11 @@ def normalize_registry(reg: "Registry") -> None:
     """読み込み直後に全項目の型を正規化し、`reg.type_errors` に記録する."""
     for rid, r in reg.requirements.items():
         reg.type_errors += _normalize(r, rid, REQ_LIST_FIELDS, REQ_MAP_FIELDS, REQ_STR_FIELDS)
+        rat = r.get("rationale")
+        if isinstance(rat, dict) and rat.get("why") is not None and not isinstance(rat["why"], str):
+            reg.type_errors.append(finding(LEVEL_ERROR, "E-SCHEMA", rid,
+                                           f"rationale.why は文字列である必要があります（実際: {type(rat['why']).__name__}）"))
+            rat["why"] = ""
     for sid, story in reg.stories.items():
         reg.type_errors += _normalize(story, sid, STORY_LIST_FIELDS, (), STORY_STR_FIELDS)
     for name, term in reg.terms.items():
@@ -601,7 +606,8 @@ def _accepted_conflicts(reg: Registry) -> set[frozenset[str]]:
     pairs = set()
     for rid, r in reg.requirements.items():
         for other in r.get("conflicts_with") or []:
-            if other in reg.requirements and rid in (reg.requirements[other].get("conflicts_with") or []):
+            # 自分自身への宣言は許容にしない（同じ要求の中の矛盾は、要求を直すしかない）
+            if other != rid and other in reg.requirements and rid in (reg.requirements[other].get("conflicts_with") or []):
                 pairs.add(frozenset((rid, other)))
     return pairs
 
@@ -621,6 +627,11 @@ def check_declared_conflicts(reg: Registry) -> list[dict]:
                 out.append(finding(LEVEL_ERROR, "E-CONFLICT-NOTRADEOFF", rid,
                                    f"{other} との衝突を宣言していますが rationale.tradeoff（許容理由）がありません"))
     return out
+
+
+def _pair_label(rid_a: str, rid_b: str) -> str:
+    """矛盾の対象の表示名を返す（同じ要求の中の矛盾なら要求IDを1つだけ書く）."""
+    return rid_a if rid_a == rid_b else f"{rid_a} x {rid_b}"
 
 
 def _interval(op: str, value: float):
@@ -691,9 +702,7 @@ def check_numeric_conflicts(reg: Registry) -> list[dict]:
             for j in range(i + 1, len(ranged)):
                 rid_a, ma = ranged[i]
                 rid_b, mb = ranged[j]
-                if rid_a == rid_b:
-                    continue
-                key = frozenset((rid_a, rid_b))
+                key = frozenset((rid_a, rid_b))  # 同じ要求の中の組は要素が1つになり、accepted には入らない
                 if key in accepted or key in pair_reported:
                     continue
                 iv = _intersect(_interval(ma["op"], ma["value"]), _interval(mb["op"], mb["value"]))
@@ -701,9 +710,10 @@ def check_numeric_conflicts(reg: Registry) -> list[dict]:
                     pair_reported.add(key)
                     unit = ma.get("unit") or ""
                     out.append(finding(
-                        LEVEL_ERROR, "E-CONFLICT-NUM", f"{rid_a} x {rid_b}",
+                        LEVEL_ERROR, "E-CONFLICT-NUM", _pair_label(rid_a, rid_b),
                         f"'{subject}' に対して同時に満たせない制約です: "
                         f"{rid_a}({ma['op']}{ma['value']}{unit}) と {rid_b}({mb['op']}{mb['value']}{unit})",
+                        "同じ要求の中の矛盾です。measures を直してください" if rid_a == rid_b else
                         "いずれかを変更するか、両者に conflicts_with と rationale.tradeoff を宣言してください"))
 
         # 区間制約の充足不能は必ず「下限 > 上限」を作るペアが存在するため、
@@ -711,55 +721,49 @@ def check_numeric_conflicts(reg: Registry) -> list[dict]:
         # 全体判定は行わない。
 
         # != と 1点確定の衝突。
-        # 値を確定させている要求（下限側・上限側）を特定し、!= 側がそれらすべてと
-        # 許容済み衝突を宣言している場合にのみ報告を省く。要求単位で除外すると、
-        # その要求が無関係な相手と起こす矛盾まで隠れてしまう。
-        # 同じ強さの境界を複数の要求が作る場合があるため、確定元は集合で保持する。
-        # 1件しか保持しないと、!= 側が一部の要求とだけ衝突を宣言したときに
-        # 残りの要求との未宣言の矛盾が隠れてしまう。
-        lo, lo_strict, lo_srcs = -math.inf, False, set()
-        hi, hi_strict, hi_srcs = math.inf, False, set()
-        for rid, m in ranged:
-            low, low_strict, high, high_strict = _interval(m["op"], m["value"])
-            if low > lo or (low == lo and low_strict and not lo_strict):
-                lo, lo_strict, lo_srcs = low, low_strict, {rid}
-            elif low == lo and low_strict == lo_strict and low != -math.inf:
-                lo_srcs.add(rid)
-            if high < hi or (high == hi and high_strict and not hi_strict):
-                hi, hi_strict, hi_srcs = high, high_strict, {rid}
-            elif high == hi and high_strict == hi_strict and high != math.inf:
-                hi_srcs.add(rid)
-
-        if lo == hi and not lo_strict and not hi_strict:
-            point = lo
-            sources = lo_srcs | hi_srcs
-            for rid, m in entries:
-                if m["op"] != "!=" or m["value"] != point:
-                    continue
-                others = {src for src in sources if src != rid}
-                if others and all(frozenset((rid, src)) in accepted for src in others):
-                    continue  # 確定させている要求すべてと衝突を宣言済み
-                out.append(finding(
-                    LEVEL_ERROR, "E-CONFLICT-NUM", rid,
-                    f"'{subject}' は {', '.join(sorted(sources))} により {point} に確定しますが、"
-                    f"{rid} が != {point} を要求しています"))
+        # 値を1点に確定させるのは、その値を下限にする要求（>= か ==）と上限にする要求（<= か ==）がそろったとき。
+        # != の値ごとに調べる。全体の区間から1点を求めると、別の値の == があるだけで区間が空になり、
+        # 衝突を見逃す。
+        # != 側が、確定させている要求のすべてと許容済み衝突を宣言している場合にのみ報告を省く。
+        # 要求単位で除外したり、確定元を1件しか見なかったりすると、残りの要求との未宣言の矛盾が
+        # 隠れてしまう。!= を書いた要求が自分だけで値を確定させているなら、宣言では省けない。
+        reported: set[tuple[str, float]] = set()
+        for rid, m in entries:
+            point = m["value"]
+            if m["op"] != "!=" or (rid, point) in reported:
+                continue
+            lows = {src for src, x in ranged if x["value"] == point and x["op"] in (">=", "==")}
+            highs = {src for src, x in ranged if x["value"] == point and x["op"] in ("<=", "==")}
+            if not lows or not highs:
+                continue
+            sources = lows | highs
+            alone = rid in lows and rid in highs
+            if not alone and all(frozenset((rid, src)) in accepted for src in sources - {rid}):
+                continue  # 確定させている要求すべてと衝突を宣言済み
+            reported.add((rid, point))
+            out.append(finding(
+                LEVEL_ERROR, "E-CONFLICT-NUM", rid,
+                f"'{subject}' は {', '.join(sorted(sources))} により {point} に確定しますが、"
+                f"{rid} が != {point} を要求しています"))
     return out
 
 
-def _hashable(value):
-    """比較・表示に使える値へ落とす.
+def _comparable(value):
+    """事実の主張の値を、型の違いを残したまま比べられる形にする.
 
-    YAMLのマッピングは記述順に意味がないため、キー順で再帰的に正規化してから
-    文字列化する。順序違いを別の値と誤認して衝突を報告しないようにする。
+    リストやマッピングは種類の印を付けた組にして、書き方が似ているだけの文字列
+    （`[1]` と `"[1]"`）と区別する。真偽値も印を付ける（Python では True == 1 のため）。
+    YAMLのマッピングは記述順に意味がないので、順序は比べない。
     """
-    if isinstance(value, (str, int, float, bool)) or value is None:
+    if isinstance(value, bool):
+        return ("bool", value)
+    if isinstance(value, (str, int, float)) or value is None:
         return value
     if isinstance(value, dict):
-        return "{" + ", ".join(
-            f"{k!r}: {_hashable(value[k])!r}" for k in sorted(value, key=repr)) + "}"
+        return ("map", frozenset((_comparable(k), _comparable(v)) for k, v in value.items()))
     if isinstance(value, (list, tuple)):
-        return "[" + ", ".join(repr(_hashable(v)) for v in value) + "]"
-    return repr(value)
+        return ("list", tuple(_comparable(v) for v in value))
+    return (type(value).__name__, repr(value))
 
 
 def check_fact_conflicts(reg: Registry) -> list[dict]:
@@ -767,44 +771,46 @@ def check_fact_conflicts(reg: Registry) -> list[dict]:
     out = []
     accepted = _accepted_conflicts(reg)
     multi = reg.multi_value_keys
-    asserts: dict[str, list[tuple[str, object]]] = {}
-    forbids: dict[str, list[tuple[str, object]]] = {}
+    # key -> [(要求ID, 比較用の値, 表示用の元の値)]
+    asserts: dict[str, list[tuple[str, object, object]]] = {}
+    forbids: dict[str, list[tuple[str, object, object]]] = {}
 
     for rid, r in reg.requirements.items():
         if r.get("status") not in LIVE_STATUS:
             continue
         for a in r.get("asserts") or []:
             if isinstance(a.get("key"), str) and a["key"]:
-                asserts.setdefault(a["key"], []).append((rid, _hashable(a.get("value"))))
+                asserts.setdefault(a["key"], []).append((rid, _comparable(a.get("value")), a.get("value")))
         for a in r.get("forbids") or []:
             if isinstance(a.get("key"), str) and a["key"]:
-                forbids.setdefault(a["key"], []).append((rid, _hashable(a.get("value"))))
+                forbids.setdefault(a["key"], []).append((rid, _comparable(a.get("value")), a.get("value")))
 
     for key, entries in sorted(asserts.items()):
         if key in multi:
             continue
         for i in range(len(entries)):
             for j in range(i + 1, len(entries)):
-                (rid_a, va), (rid_b, vb) = entries[i], entries[j]
-                if rid_a == rid_b or va == vb:
+                (rid_a, va, raw_a), (rid_b, vb, raw_b) = entries[i], entries[j]
+                if va == vb:
                     continue
                 if frozenset((rid_a, rid_b)) in accepted:
                     continue
                 out.append(finding(
-                    LEVEL_ERROR, "E-CONFLICT-FACT", f"{rid_a} x {rid_b}",
-                    f"'{key}' に異なる値を要求しています: {rid_a}={va!r} / {rid_b}={vb!r}",
+                    LEVEL_ERROR, "E-CONFLICT-FACT", _pair_label(rid_a, rid_b),
+                    f"'{key}' に異なる値を要求しています: {rid_a}={raw_a!r} / {rid_b}={raw_b!r}",
+                    "同じ要求の中の矛盾です。値を1つにするか、key を multi_value_keys に登録してください" if rid_a == rid_b else
                     "値を揃えるか、key を multi_value_keys に登録するか、conflicts_with を宣言してください"))
 
     for key, entries in sorted(forbids.items()):
-        for rid_f, vf in entries:
-            for rid_a, va in asserts.get(key, []):
-                if rid_a == rid_f or va != vf:
+        for rid_f, vf, _ in entries:
+            for rid_a, va, raw_a in asserts.get(key, []):
+                if va != vf:
                     continue
                 if frozenset((rid_a, rid_f)) in accepted:
                     continue
                 out.append(finding(
-                    LEVEL_ERROR, "E-CONFLICT-FACT", f"{rid_a} x {rid_f}",
-                    f"'{key}={va!r}' を {rid_a} が要求し {rid_f} が禁止しています"))
+                    LEVEL_ERROR, "E-CONFLICT-FACT", _pair_label(rid_a, rid_f),
+                    f"'{key}={raw_a!r}' を {rid_a} が要求し {rid_f} が禁止しています"))
     return out
 
 
@@ -873,9 +879,9 @@ def check_coverage(reg: Registry, check_tests: bool, repo_root: Path) -> list[di
                     continue
                 ref = str(v.get("ref") or "")
                 path = repo_root / ref.split("::", 1)[0].strip()
-                if not path.exists():
+                if not path.is_file():
                     out.append(finding(LEVEL_ERROR, "E-TESTMISS", rid,
-                                       f"verification が指すテストファイルが存在しません: {ref}"))
+                                       f"verification が指すテストファイルが存在しません（フォルダは不可）: {ref}"))
 
     for sid, s in reg.stories.items():
         if s.get("status") in {"dropped"}:
@@ -1011,6 +1017,45 @@ def _link_list(ids) -> str:
     return ", ".join(ids) if ids else "-"
 
 
+CODE_SPAN_RE = re.compile(r"(?<![\\`])(`+)(?!`).*?(?<!`)\1(?!`)", re.DOTALL)  # Markdown のコード（`...`）
+
+
+def _inline(value, cell: bool = False) -> str:
+    """Markdown の1行に収まる文字列にする（前後の改行は落とす）. cell=True なら表のセル用に `|` も変換する.
+
+    地の文: 改行は `<br>` にする。`|` は列の区切りと読まれないよう `\\|` にし、直前の `\\` は倍にして元の値を保つ。
+    改行の直前の `\\` は、`<br>` の `<` を打ち消さないよう間に空白を入れる。
+    コードの中: `<br>` はそのまま表示されるので、改行は空白にする。`|` の直前に `\\` があるコードは、
+    `\\\\|` を区切りと読む表示ソフトと読まないものがあるため、どちらでも列が割れない `<code>` と文字参照で書く。
+    """
+    text = ("" if value is None else str(value)).strip("\r\n")
+
+    def plain(part: str) -> str:
+        if cell:
+            part = re.sub(r"(\\*)\|", lambda m: m[1] * 2 + r"\|", part)
+        return re.sub(r"(\\?)(?:\r\n|\r|\n)", lambda m: "\\ <br>" if m[1] else "<br>", part)
+
+    def code(part: str) -> str:
+        part = re.sub(r"\r\n|\r|\n", " ", part)
+        if cell and r"\|" in part:
+            body = part.strip("`")
+            if body.startswith(" ") and body.endswith(" ") and body.strip():
+                body = body[1:-1]  # Markdown と同じく、両端の空白を1つずつ落とす
+            return "<code>" + re.sub(r"[!-/:-@\[-`{-~]", lambda m: f"&#{ord(m[0])};", body) + "</code>"
+        return part.replace("|", r"\|") if cell else part
+
+    out, pos = [], 0
+    for m in CODE_SPAN_RE.finditer(text):
+        out += [plain(text[pos:m.start()]), code(m[0])]
+        pos = m.end()
+    return "".join(out) + plain(text[pos:])
+
+
+def _row(*cells) -> str:
+    """Markdown の表の1行を作る（セルの中の `|` と改行は `_inline` で変換する）."""
+    return "| " + " | ".join(_inline(c, cell=True) for c in cells) + " |"
+
+
 def gen_index(reg: Registry) -> str:
     """全要求・ストーリー・墓標の一覧をMarkdownで生成する."""
     lines = ["# 要求一覧（自動生成 / 手で編集しないこと）", "",
@@ -1019,9 +1064,9 @@ def gen_index(reg: Registry) -> str:
              "|----|--------|--------|----------|------|----------|"]
     for sid in sorted(reg.stories):
         s = reg.stories[sid]
-        lines.append(
-            f"| {sid} | {s.get('as_a','')} | {s.get('i_want','')} | {s.get('so_that','')} | "
-            f"{STATUS_LABEL.get(s.get('status'), s.get('status',''))} | {_link_list(reg.story_reqs(sid))} |")
+        lines.append(_row(
+            sid, s.get("as_a"), s.get("i_want"), s.get("so_that"),
+            STATUS_LABEL.get(s.get("status"), s.get("status")), _link_list(reg.story_reqs(sid))))
 
     lines += ["", "## 要求", "",
               "| ID | 種別 | 優先度 | 状態 | 要求文 | 理由 | ストーリー | 検証 |",
@@ -1030,10 +1075,10 @@ def gen_index(reg: Registry) -> str:
         r = reg.requirements[rid]
         rat = (r.get("rationale") or {}).get("why", "")
         ver = ", ".join(f"{v.get('kind')}:{v.get('ref')}" for v in r.get("verification") or []) or "-"
-        lines.append(
-            f"| {rid} | {r.get('type','')} | {r.get('priority','')} | "
-            f"{STATUS_LABEL.get(r.get('status'), r.get('status',''))} | {r.get('statement','')} | "
-            f"{rat} | {_link_list(r.get('stories'))} | {ver} |")
+        lines.append(_row(
+            rid, r.get("type"), r.get("priority"),
+            STATUS_LABEL.get(r.get("status"), r.get("status")), r.get("statement"),
+            rat, _link_list(r.get("stories")), ver))
 
     retired = [rid for rid in sorted(reg.requirements)
                if reg.requirements[rid].get("status") in RETIRED_STATUS]
@@ -1047,9 +1092,9 @@ def gen_index(reg: Registry) -> str:
                 sup_by.setdefault(old, []).append(rid)
         for rid in retired:
             r = reg.requirements[rid]
-            lines.append(
-                f"| {rid} | {r.get('statement','')} | {STATUS_LABEL.get(r.get('status'))} | "
-                f"{(r.get('rationale') or {}).get('retired_why','')} | {_link_list(sup_by.get(rid))} |")
+            lines.append(_row(
+                rid, r.get("statement"), STATUS_LABEL.get(r.get("status")),
+                (r.get("rationale") or {}).get("retired_why"), _link_list(sup_by.get(rid))))
     return "\n".join(lines) + "\n"
 
 
@@ -1067,18 +1112,18 @@ def gen_traceability(reg: Registry) -> str:
             continue
         acc = reg.story_reqs(sid)
         if not acc:
-            lines.append(f"| {sid} | (なし) | - | **未定義** |")
+            lines.append(_row(sid, "(なし)", "-", "**未定義**"))
             continue
         for rid in acc:
             covered.add(rid)
             r = reg.requirements.get(rid, {})
             ver = ", ".join(f"{v.get('kind')}:{v.get('ref')}" for v in r.get("verification") or []) or "**未定義**"
-            lines.append(f"| {sid} | {rid} | {r.get('statement','')} | {ver} |")
+            lines.append(_row(sid, rid, r.get("statement"), ver))
 
     orphans = [rid for rid, r in sorted(reg.requirements.items())
                if r.get("status") == "active" and rid not in covered]
     lines += ["", "## ストーリー未紐付けの有効要求", ""]
-    lines += [f"- {rid}: {reg.requirements[rid].get('statement','')}" for rid in orphans] or ["- なし"]
+    lines += [f"- {rid}: {_inline(reg.requirements[rid].get('statement'))}" for rid in orphans] or ["- なし"]
 
     active = [r for r in reg.requirements.values() if r.get("status") == "active"]
     verified = [r for r in active if r.get("verification")]
@@ -1203,7 +1248,7 @@ def gen_human_review(reg: Registry, today: datetime.date | None = None) -> str:
     lines = ["# 人の判断が要る箇所（自動生成 / 手で編集しないこと）", "",
              "要求の欠落と検証不能は機械で確定できないため、ここに挙げた項目を人が確認・承認する。", "",
              "| 分類 | 対象 | 内容 |", "|------|------|------|"]
-    lines += [f"| {c} | {t} | {d} |" for c, t, d in items] or ["| - | - | なし |"]
+    lines += [_row(*item) for item in items] or ["| - | - | なし |"]
     return "\n".join(lines) + "\n"
 
 
@@ -1416,6 +1461,9 @@ def run_impact(reg: Registry, target: str) -> int:
 
 def run_next_id(reg: Registry, kind: str) -> int:
     """次に採番すべきIDを出力する."""
+    if not reg.requirements:
+        # 新しいレジストリの最初の採番では普通の状態なので止めない。要求のファイルが抜けている場合に気づけるよう知らせる
+        sys.stderr.write("要求が1件も読み込めていません（すでに要求があるなら、--dir と要求のファイルを確認してください）\n")
     if kind == "req":
         nums = [int(rid.split("-")[1]) for rid in reg.requirements if REQ_ID_RE.match(rid)]
         print(f"REQ-{max(nums, default=0) + 1:04d}")
@@ -1555,12 +1603,21 @@ def main(argv=None) -> int:
                 if not (r_.load_errors or r_.type_errors):
                     sys.stderr.write(f"{name}のレジストリに要求が1件もありません: {r_.root}\n")
                 return 1
+            # 正本から消した要求が、正本以外のファイルに残っていれば「消えていない」と見えるため、比べる前に範囲を確かめる
+            canonical = check_canonical(r_)
+            if canonical:
+                for f in canonical:
+                    sys.stderr.write(f"{name}のレジストリ: {f['code']} {f['target']}: {f['message']}\n")
+                return 1
         return run_release_freeze(reg, base)
 
-    if args.command in {"trace", "human-review"} and not (reg.load_errors or reg.type_errors) and not reg.requirements:
-        reg.load_errors.append((str(root), "要求が1件も読み込めませんでした（--dir を確認してください）"))
-    if args.command in {"trace", "human-review"} and (reg.load_errors or reg.type_errors):
-        # 読めないレジストリを「問題なし」として通さない（人の確認ゲートが素通りするため）
+    # 要求のファイルが無い・書き出しが空のときに、要求0件を「問題なし」として通したり、生成物を空で上書きしたりしない
+    if (args.command in {"validate", "generate", "trace", "human-review"}
+            and not (reg.load_errors or reg.type_errors) and not reg.requirements):
+        reg.load_errors.append((str(root), "要求が1件も読み込めませんでした（--dir と要求のファイルを確認してください）"))
+    if args.command != "validate" and (reg.load_errors or reg.type_errors):
+        # 読めないレジストリを「問題なし」として通さない（人の確認ゲートの素通り、欠けた一覧での上書き、
+        # 使用中のIDの採番を防ぐ）。validate だけは検査結果として報告する
         for src, msg in reg.load_errors:
             sys.stderr.write(f"レジストリを読み込めません: {src}: {msg}\n")
         for f in reg.type_errors:

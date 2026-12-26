@@ -13,7 +13,7 @@
 | コード | 意味 |
 |--------|------|
 | 0 | 問題なし（`--strict` 指定時は警告もゼロ） |
-| 1 | エラーあり。マージしてはならない |
+| 1 | エラーあり。マージしてはならない。`validate` 以外のコマンドも、レジストリに読み込みや型のエラーがあれば、何も書き出さずに1で終わる |
 | 2 | `--strict` 指定時に警告あり |
 | 3 | PyYAML 未インストール、または `trace` の `--src` / `--tests` のパスが存在しない |
 
@@ -29,8 +29,8 @@
 
 | コード | 内容 | 対処 |
 |--------|------|------|
-| `E-LOAD` | YAMLパース失敗（引用符なしの存在しない日付 `2026-02-30` を含む）、ID重複、トップレベル型不正 | 構文を直す。ID重複は片方を採番し直す |
-| `E-SCHEMA` | 必須フィールド欠落、enum値・日付書式の不正、未来日付（`last_verified` が翌日より先） | `references/data_model_ja.md` の表と突き合わせる |
+| `E-LOAD` | YAMLパース失敗（引用符なしの存在しない日付 `2026-02-30` を含む）、ID重複、トップレベル型不正、要求が1件も無い（ファイルが無い、`cue export` の出力が空など） | 構文を直す。ID重複は片方を採番し直す。要求が無いときは、`--dir` と要求のファイルを確かめる |
+| `E-SCHEMA` | 必須フィールド欠落、型の違い（`rationale.why` や `aliases` の要素が文字列でない、`policy` のリストが `null` など）、enum値・日付書式の不正、未来日付（`last_verified` が翌日より先） | `references/data_model_ja.md` の表と突き合わせる |
 | `E-IDFMT` | IDが `REQ-0001` / `US-001` 形式でない | `next-id` で採番し直す |
 | `E-REF` | `depends_on` などの参照先が存在しない | IDの誤記か、参照先の削除。参照先を復活させるか参照を外す |
 | `E-CYCLE` | `depends_on` / `refines` が循環している | 依存の向きを見直す。相互依存は多くの場合1つの要求に統合できる |
@@ -42,18 +42,18 @@
 | `E-DUPLINK` | ストーリー側に `acceptance` が書かれている | 削除し、要求側の `stories` で紐付ける |
 | `E-CONFLICT-ONEWAY` | `conflicts_with` が片方向 | 相手側にも宣言する。宣言は両者の合意である |
 | `E-CONFLICT-NOTRADEOFF` | 衝突を宣言したのに `rationale.tradeoff` がない | なぜその衝突を受け入れるのかを書く |
-| `E-CONFLICT-NUM` | 同一 `subject` の数値制約が同時に成立しない | 数値を直す／`subject` を分ける／衝突を宣言する |
-| `E-CONFLICT-FACT` | 同一 `key` への主張が食い違う、または assert と forbid が衝突 | 値を揃える／`multi_value_keys` に登録する／衝突を宣言する |
+| `E-CONFLICT-NUM` | 同一 `subject` の数値制約が同時に成立しない（1つの要求の中も含む） | 数値を直す／`subject` を分ける／衝突を宣言する（1つの要求の中の矛盾は宣言できない） |
+| `E-CONFLICT-FACT` | 同一 `key` への主張が食い違う、または assert と forbid が衝突（1つの要求の中も含む） | 値を揃える／`multi_value_keys` に登録する／衝突を宣言する（1つの要求の中の矛盾は宣言できない） |
 | `E-NOVERIFY` | `active` な要求に `verification` がない | テスト・計測・手動確認のいずれかを定義する |
 | `E-ORPHAN-US` | ストーリーに有効な要求が1件も紐付いていない | 要求側に `stories: [<ID>]` を追加する |
-| `E-TESTMISS` | `--check-tests` 時、`test`（または `method` のない `acceptance`）が指すテストファイルが存在しない | パスを直すか、テストを実装する |
+| `E-TESTMISS` | `--check-tests` 時、`test`（または `method` のない `acceptance`）が指すテストファイルが存在しない、またはフォルダを指している | パスを直すか、テストを実装する |
 | `E-METHOD` | `manual` に `method`（device / manual）がない（`reqctl.py` は `active` の要求のみ検査。CUEスキーマは全ステータスで必須） | 種別（実機か手動か）を書く |
 | `E-VERIFIER-AI` | `verified_by` がAI・botの名前 | 実機・手動の確認は人が行う。人名の誤判定は `policy.human_verifiers` に登録する |
 | `E-TRACE-NOIMPL` | `trace`: 有効な機能要求のIDが `--src` にない | 実装にIDを残す。実装のない要求は `draft` にする。CIのワークフロー（`.github/`）や文書で満たす要求は実装側の検査から外れるので、`type` を `quality` か `constraint` にする |
 | `E-TRACE-NOTEST` | `trace`: `test`（または `method` のない `acceptance`）を持つ要求のIDが `--tests` にない | テストにIDを残す。`active` 以外と `constraint` は検査の対象外なので、それらのテストのID記録は人が確認する |
 | `E-TRACE-REFNOID` | `trace`: `verification` に登録したテストファイル（`--tests` 配下）に、その要求のIDがない | そのテストの直前のコメントかテスト名にIDを書く。別のテストで確かめているなら `verification` を直す |
 | `E-TRACE-REFMISSING` | `trace`: `test`（または `method` のない `acceptance`）の `ref` が、`--tests` の中のファイルとして見つからない | `ref` を `テストファイルのパス::テスト名` にする。テストが `--tests` の外にあるなら `policy.trace_tests` に足す |
-| `E-NONCANONICAL` | `policy.canonical_files` 以外のファイルに要求・ストーリーがある（`validate` / `trace` / `human-review`） | 正本（CUEありは `spec/`）へ移すか、正本で廃止してから旧ファイルを削除する |
+| `E-NONCANONICAL` | `policy.canonical_files` 以外のファイルに要求・ストーリーがある（`validate` / `trace` / `human-review`。`release-freeze` は、現在の側と止まっているリリースの側の両方を確かめる） | 正本（CUEありは `spec/`）へ移すか、正本で廃止してから旧ファイルを削除する |
 | `E-TRACE-UNKNOWN` | `trace`: レジストリにないIDを参照している | 要求を追加するか、要求外の実装を除く |
 | `E-TRACE-RETIRED` | `trace`: 廃止・置換済みの要求を参照している | 参照を新しい要求に付け替える |
 
@@ -94,16 +94,19 @@ REQ-0005: auth.login.latency >= 5s   →  [5, +∞)
 ```
 
 1. ペア単位で判定し、「どの2件が衝突しているか」を報告する。区間制約の充足不能は必ず「下限 > 上限」を作る2件が存在するため、ペア判定で網羅できる
-2. `!=` は、他の制約で値が1点に確定した場合のみ衝突とみなす
+2. `!=` は、同じ値が `==`、または `>=` と `<=` の組で1点に確定している場合に衝突とみなす。`!=` の値ごとに調べるので、`==0`・`==1`・`!=0` が並んだときは、`==0` と `==1` の矛盾に加えて `!=0` の衝突も報告する
 3. `conflicts_with` を相互宣言した**ペア**は判定から除外される（許容済み）。除外はペア単位であり要求単位ではないため、許容済みの要求が**別の相手**と起こす矛盾は通常どおり検出される
 4. `!=` の判定では、値を確定させている要求（下限側・上限側）を特定し、`!=` 側がそのすべてと衝突を宣言済みの場合にのみ報告を省く
-5. 単位が混在する `subject` は誤検出を避けるため判定をスキップし `W-UNIT` を出す
+5. 1つの要求の中の矛盾も報告する。`conflicts_with` に自分自身を書いても除外されない
+6. 単位が混在する `subject` は誤検出を避けるため判定をスキップし `W-UNIT` を出す
 
 `status` が `draft` / `active` の要求だけが判定対象。廃止済みは対象外。
 
 ### 事実の主張（`E-CONFLICT-FACT`）
 
-同一 `key` に対する `asserts` の値が食い違う、または `asserts` と `forbids` が同じ `key=value` を主張すると矛盾。`policy.multi_value_keys` に登録した key は値の食い違いを許す。
+同一 `key` に対する `asserts` の値が食い違う、または `asserts` と `forbids` が同じ `key=value` を主張すると矛盾。`policy.multi_value_keys` に登録した key は値の食い違いを許す。1つの要求の中の矛盾も報告する。
+
+値は型も含めて比べる。リスト `[1]` と文字列 `"[1]"`、`true` と `1` は別の値になる（数値の `1` と `1.0` は同じ値）。マッピングのキーの順序は区別しない。
 
 ## 機械検査で捕まえられないもの
 

@@ -261,6 +261,10 @@ sdd-documentation（オーケストレーター）
 - **.github/workflows/pr-checks.yml** - このリポジトリのプルリクで、本文の「作業時チェック」を確かめる（requirement-management の `scripts/pr_checks.py` を直接使う）
 - **scripts/test_pr_checks.py** - `pr_checks.py` の回帰テスト。下の「作業時チェック」の節が `work_checks_template_ja.md` と同じ文であることも確かめるので、問いを変えるときは両方を同時に直す
 
+### .github/workflows/reqctl-test.yml + scripts/test_reqctl.py（要求の検査ツールのテスト）
+- **.github/workflows/reqctl-test.yml** - プルリクで `test_reqctl.py` を動かす
+- **scripts/test_reqctl.py** - requirement-management の `reqctl.py` の回帰テスト（要 PyYAML）。`REQCTL=<パス>` で別の版を指せる。`reqctl.py` を直すときは、直しを戻すと落ちるテストをここに足す
+
 > **注**: スキルの配布は、このリポジトリをマーケットプレイスとして追加してもらう形だけにする（zipの生成やReleaseでの配布はしない）。claude.ai で追加したプラグインは、同じアカウントの Cowork と Claude Code にも届く。claude.ai での追加手順は `docs/getting-started.md` に書く。
 
 ## 作業時チェック
