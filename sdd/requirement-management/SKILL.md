@@ -2,7 +2,7 @@
 name: requirement-management
 description: 要求・ユーザーストーリー・理由・用語・要求間の関係をYAMLレジストリで管理し、追加・変更・廃止のたびに要求間の整合性と矛盾を機械的に検証する。要求の追加/変更/削除、矛盾チェック、トレーサビリティ確認、ユーザーストーリーと受入条件の管理、要求と実装のずれを検出する品質ゲート（CI）・PR/Issueテンプレート・ブランチ戦略・リリースバージョン管理の導入が必要な場合に使用する。設計は実装時にPR本文・GitHubコメントに書くだけで永続化しない運用を前提とする。requirements-defining / software-designing / sdd-document-management の移行先。Do NOT use for 設計書の作成・永続化（設計はPRに書く）。
 metadata:
-  version: "1.4.0"
+  version: "1.5.0"
 ---
 
 # 要求管理スキル
@@ -68,6 +68,8 @@ python3 scripts/reqctl.py version                      # このスクリプト�
 ```
 
 `--strict` は警告もエラーにするため、人が確認する検証（`manual`、または `method` を書いた `acceptance`）を持つプロジェクトでは、確認待ちの警告（`W-UNCONFIRMED` / `W-MANUAL-STALE` / `W-VERIFIER` / `W-DIGEST-MISSING` / `W-DIGEST-CHANGED`）で落ちる。そのようなプロジェクトは `--strict` を使わず、確認待ちは承認フローで解消し、`human-review` の一覧とリリース用PRの `human-review-gate` で止める。以下の手順の「`--strict`」は、人が確認する検証を持たないプロジェクトの場合の指定として読む。
+
+レジストリに読み込みや型のエラーがあると、`validate` は検査結果として報告し、ほかのコマンドは何も書き出さずに exit 1 で終わります。要求が1件も無いときは `validate` / `generate` / `trace` / `human-review` / `release-freeze` が失敗します（`next-id` は最初の採番に使うため、知らせたうえで番号を出します）。
 
 `--dir` でレジストリの場所を変更できます（既定 `docs/requirements`）。
 
@@ -197,7 +199,7 @@ python3 scripts/reqctl.py version                      # このスクリプト�
 | 構造 | E-SCHEMA / E-IDFMT / E-REF | 必須項目・ID書式・参照先の実在 |
 | 理由 | E-RATIONALE / W-STALE | 理由の有無と鮮度 |
 | ライフサイクル | E-SUPERSEDE / E-RETIRE / E-DEAD-REF | 廃止の整合、廃止済みへの参照禁止 |
-| 矛盾 | E-CONFLICT-NUM / E-CONFLICT-FACT | 数値制約・事実主張の充足不能 |
+| 矛盾 | E-CONFLICT-NUM / E-CONFLICT-FACT | 数値制約・事実主張の充足不能（1つの要求の中も含む） |
 | 循環 | E-CYCLE | 依存関係の循環 |
 | カバレッジ | E-NOVERIFY / E-ORPHAN-US / W-ORPHAN-REQ | 検証手段とストーリー被覆 |
 | 実機・受入 | E-METHOD / E-VERIFIER-AI / W-UNCONFIRMED / W-MANUAL-STALE / W-VERIFIER / W-DIGEST-MISSING / W-DIGEST-CHANGED / W-ACCEPT-OBSERVABLE | 種別なし・確認者がAI・未確認・期限切れ・確認者なし・確認対象の記録なし・確認後に対象が変わった・観測条件なし |

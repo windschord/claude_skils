@@ -54,7 +54,7 @@
 
 | フィールド | 必須 | 説明 |
 |-----------|------|------|
-| `why` | 必須 | なぜこの要求が必要か。10文字以上。「〜のため」で終わる形が望ましい |
+| `why` | 必須 | なぜこの要求が必要か。10文字以上の文字列。「〜のため」で終わる形が望ましい |
 | `source` | 推奨 | 誰の要望か、どの決定・調査・監査指摘に由来するか |
 | `decided_at` | 推奨 | `YYYY-MM-DD`。`policy.stale_days` を超えると鮮度警告が出る |
 | `tradeoff` | 衝突宣言時に必須 | `conflicts_with` を宣言した場合の、衝突を許容する理由 |
@@ -68,7 +68,7 @@
 | フィールド | 必須 | 説明 |
 |-----------|------|------|
 | `kind` | 必須 | `test` / `manual` / `metric` / `review` / `acceptance`（実起動の受入） |
-| `ref` | 必須 | `test` と、`method` を書かない `acceptance`（CIで自動実行する受入テスト）は、テストファイルを指す（`tests/test_auth.py::test_login` 形式）。それ以外（`manual`・`metric`・`review`、`method` を書いた `acceptance`）は手順名や監視クエリ |
+| `ref` | 必須 | `test` と、`method` を書かない `acceptance`（CIで自動実行する受入テスト）は、テストファイルを指す（フォルダは不可。`tests/test_auth.py::test_login` 形式）。それ以外（`manual`・`metric`・`review`、`method` を書いた `acceptance`）は手順名や監視クエリ |
 
 `acceptance` には `observable` を、人が確認する検証（`manual`、または `method` を書いた `acceptance`）には `method` / `last_verified` / `verified_by` / `verified_digest` を持たせる。`manual` の `method` は必須（未記入は `E-METHOD`）で、`last_verified` / `verified_by` の未記入は警告。`method` を書かない `acceptance` は、CIで自動実行する受入テストとして扱い、人の確認対象にしない。
 
@@ -82,7 +82,7 @@
 
 `method` が不正なら `E-SCHEMA`、`manual` で未記入なら `E-METHOD`。`policy.manual_stale_days`（既定180）を超えた確認は期限切れとして警告する。
 
-`kind: test` と `method` を書かない `acceptance` の `ref` は、`validate --check-tests` と `trace` で `::` より前のパスの実在を確認する（無ければ `E-TESTMISS` / `E-TRACE-REFMISSING`）。人が確認する検証の手順名は確認しない。
+`kind: test` と `method` を書かない `acceptance` の `ref` は、`validate --check-tests` と `trace` で `::` より前のパスがファイルとして実在することを確認する（無ければ `E-TESTMISS` / `E-TRACE-REFMISSING`）。人が確認する検証の手順名は確認しない。
 
 ## stories（ユーザーストーリー）
 
@@ -103,9 +103,11 @@
 |-----------|------|------|
 | `name` | 必須 | 正規の用語 |
 | `definition` | 推奨 | 定義 |
-| `aliases` | 任意 | 使ってはいけない言い換え。要求文に出現すると `W-TERM-ALIAS` |
+| `aliases` | 任意 | 使ってはいけない言い換え（list[str]。数字だけの語は引用符で囲む）。要求文に出現すると `W-TERM-ALIAS` |
 
 ## policy（ポリシー）
+
+キーを書かなければ既定値を使う。リストのキーに値を書かず `null` にすると `E-SCHEMA` になる（既定値のままでよいならキーごと消し、空にするなら `[]` と書く）。
 
 | キー | 既定値 | 説明 |
 |------|--------|------|
@@ -134,7 +136,7 @@ measures:
     unit: s                       # 同一 subject で単位が混在すると判定をスキップして警告
 ```
 
-同一 `subject` に対する制約の区間が空になると `E-CONFLICT-NUM`。
+同一 `subject` に対する制約の区間が空になると `E-CONFLICT-NUM`（1つの要求の中に書いた制約どうしも比べる）。
 
 `subject` の命名は `<ドメイン>.<対象>.<指標>` を推奨（例: `auth.session.ttl`、`billing.invoice.retention`）。
 
@@ -149,8 +151,9 @@ forbids:
     value: us-east-1
 ```
 
-- 同じ `key` に異なる `value` を主張する有効要求が2つあると `E-CONFLICT-FACT`
-- ある `key=value` を `asserts` する要求と `forbids` する要求が同居すると `E-CONFLICT-FACT`
+- 同じ `key` に異なる `value` を主張すると `E-CONFLICT-FACT`（1つの要求の中でも同じ）
+- ある `key=value` を `asserts` する要求と `forbids` する要求が同居すると `E-CONFLICT-FACT`（1つの要求の中でも同じ）
+- `value` は型も含めて比べる（`[1]` と `"[1]"`、`true` と `1` は別の値。数値の `1` と `1.0` は同じ値）
 - 複数値が正当な場合（例: 対応する認証要素の列挙）は `policy.multi_value_keys` に登録する
 
 ## 記述例
