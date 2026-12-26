@@ -92,11 +92,20 @@ while IFS= read -r skill_file; do
   frontmatter=$(awk 'NR==1{next} /^---$/{exit} {print}' "$skill_file")
 
   # Check name field (|| true prevents exit under set -euo pipefail when missing)
-  # Strip trailing comment/whitespace and surrounding quotes so valid YAML spellings compare equal
-  name_value=$(echo "$frontmatter" | grep -E '^name:' | head -1 | sed -E \
+  # Strip trailing comment/whitespace and one pair of quotes so valid YAML spellings compare equal
+  name_value=$(echo "$frontmatter" | grep -E '^name:([[:space:]]|$)' | head -1 | sed -E \
     -e 's/^name:[[:space:]]*//' -e 's/[[:space:]]+#.*$//' -e 's/[[:space:]]+$//' \
-    -e 's/^"(.*)"$/\1/' -e "s/^'(.*)'\$/\1/" || true)
+    -e "s/^([\"'])(.*)\\1\$/\\2/" || true)
+  # Only the first 'name' line is read, so reject duplicates and values continued on the next line
+  name_problem=$(echo "$frontmatter" | awk '
+    in_name && /^[[:space:]]+[^[:space:]]/ { print "continues on the next line"; exit }
+    /[^[:space:]]/ { in_name = 0 }
+    /^name:/ { if (seen++) { print "is defined more than once"; exit } in_name = 1 }
+  ')
   dir_name=$(basename "$(dirname "$skill_file")")
+  if [ -n "$name_problem" ]; then
+    err "$rel_path: 'name' $name_problem (write it once, on one line)"
+  fi
   if [ -z "$name_value" ]; then
     err "$rel_path: Missing 'name' field in frontmatter"
   else
