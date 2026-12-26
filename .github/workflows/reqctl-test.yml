@@ -1,0 +1,26 @@
+# requirement-management の reqctl.py の回帰テスト
+name: reqctl-test
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  reqctl-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      matrix:
+        python-version: ["3.9", "3.13"] # スキルが対応する最も古い版と、新しい版
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: pip install pyyaml
+      - name: 回帰テスト
+        run: python3 scripts/test_reqctl.py
