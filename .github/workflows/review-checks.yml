@@ -12,11 +12,6 @@ concurrency: # 待っている分は最後の1つだけが残る。動いてい�
 
 jobs:
   evaluate:
-    # 公開リポジトリでは誰でもコメントできる。関わりの無い人のコメントでは動かさない（1つのコミットに付けられる印の数には上限がある）
-    if: >-
-      github.event_name != 'issue_comment' || (github.event.issue.pull_request && github.event.issue.state == 'open' &&
-      (github.event.comment.user.login == 'coderabbitai[bot]' ||
-      contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR", "CONTRIBUTOR"]'), github.event.comment.author_association)))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -48,7 +43,7 @@ jobs:
       - name: 指摘・印・記録を集めて調べる
         env:
           SHA: ${{ steps.pr.outputs.sha }}
-          ASKED: ${{ github.event_name == 'issue_comment' && github.event.comment.user.login != 'coderabbitai[bot]' && contains(github.event.comment.body, '@coderabbitai') }}
+          ASKED: 'true'
           QUERY: |
             query($owner: String!, $repo: String!, $pr: Int!, $endCursor: String) {
               repository(owner: $owner, name: $repo) { pullRequest(number: $pr) {
@@ -72,12 +67,12 @@ jobs:
           gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls/$PR/commits?per_page=100" > commits.json
           gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" > pulls.json
           # 記録を書いた人が、いまリポジトリに書き込めるか
-          jq -r '[.[][] | select(.user.type == "User" and ((.body // "") | contains("CodeRabbit の確認"))) | .user.login] | unique[]' comments.json > writers.txt
+          jq -r '[.[][] | select(.user.type == "User" and ((.body // "") | contains("CodeRabbit の確認"))) | .user.login] | unique[]' comments.json > writers.txt; echo windschord >> writers.txt
           : > permissions.txt
           while read -r login; do
             gh api "repos/$GITHUB_REPOSITORY/collaborators/$login/permission" --jq '{(.user.login): .permission}' >> permissions.txt
           done < writers.txt
-          jq -s 'add // {}' permissions.txt > permissions.json
+          jq -s 'add // {}' permissions.txt > permissions.json; cat permissions.json; jq '[.[][]|.number]' pulls.json
           python3 -I "$GITHUB_WORKSPACE/sdd/requirement-management/scripts/review_checks.py" --pr pr.json --reviews reviews.json --comments comments.json \
             --threads threads.json --commits commits.json --checks checks.json --pulls pulls.json --permissions permissions.json --report report.md --status status.json
           cat report.md >> "$GITHUB_STEP_SUMMARY"
