@@ -1,0 +1,244 @@
+#!/usr/bin/env python3
+"""requirement-management の review_checks.py の回帰テスト。`python3 scripts/test_review_checks.py` で実行する。
+
+本文の形は、実際のプルリクで CodeRabbit が書いたもの（2026年12月）を短くしたもの。
+"""
+import contextlib
+import importlib.util
+import io
+import json
+import re
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SKILL = ROOT / "sdd" / "requirement-management"
+spec = importlib.util.spec_from_file_location("review_checks", SKILL / "scripts" / "review_checks.py")
+rc = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(rc)
+
+HEAD = "a" * 40
+OLD = "b" * 40
+LIMIT = {"status": "completed", "conclusion": "neutral", "app": {"slug": "coderabbitai"}, "output": {"title": "Review rate limited"}}
+
+
+def pull(draft=False, author="someone"):
+    return {"head": {"sha": HEAD}, "draft": draft, "user": {"login": author}}
+
+
+def comment(body, login="someone", association="OWNER", kind="User"):
+    return {"user": {"login": login, "type": kind}, "author_association": association, "body": body}
+
+
+def summary(merge="Minimal", covered=HEAD, extra="", text="問題は残っていません。"):
+    risk = f"""<!-- final_review_risk_start -->
+<!-- final_review_risk_label
+**Merge Risk:** **{merge}** · up to `{covered}`
+-->
+<!-- final_review_risk_coverage:{{"sourceCommitId":"{covered}","coveredCommitId":"{covered}","kind":"reviewed"}} -->
+
+{text}
+
+[View Merge Risk details in Change Stack](https://app.coderabbit.ai/x)
+<!-- final_review_risk_end -->""" if merge else f'<!-- final_review_risk_coverage:{{"coveredCommitId":"{covered}","kind":"reviewed"}} -->'
+    return comment(f"<!-- This is an auto-generated comment: summarize by coderabbit.ai -->\n{risk}\n{extra}", "coderabbitai[bot]", "NONE", "Bot")
+
+
+def review(sections, login="coderabbitai[bot]", layout=True):
+    body = (rc.LAYOUT if layout else "") + "\n\n## Review comments\n\n" + sections
+    return {"id": 7, "html_url": "https://example.com/r7", "user": {"login": login}, "body": body}
+
+
+def row(text, severity="major"):
+    return f"<!-- actionable-architecture-row:start -->\n\n<!-- severity:{severity} -->\n\n<div>{text}</div>\n\n<!-- actionable-architecture-row:end -->"
+
+
+def group(name, *texts):
+    entries = "\n".join(f"<li><div><strong>{t}</strong></div>\n<!-- cr-comment:v1:{n:08x}{0:016x} --></li>" for n, t in enumerate(texts, 0xabcdef01))
+    return f'<details>\n<summary>&nbsp;<sub><img alt="{name}" src="x" /></sub> · {len(texts)}</summary>\n<ol>\n{entries}\n</ol>\n</details>'
+
+
+def thread(resolved, body="**直してください。**\n\n<!-- cr-comment:v1:aa -->", login="coderabbitai"):
+    return {"isResolved": resolved, "path": "src/a.py", "comments": {"nodes": [{"author": {"login": login}, "body": body, "url": "https://example.com/pull/1#t"}]}}
+
+
+def evaluate(pr=None, reviews=(), comments=(), threads=(), checks=()):
+    return rc.evaluate(pr or pull(), list(reviews), list(comments), list(threads), list(checks))
+
+
+def record(report, answer="直した（コミット abc1234）"):
+    """報告のひな形を、そのまま埋めたもの。"""
+    template = re.search(r"```markdown\n(.*?)```", report, re.S)[1]
+    return template.replace("）: ", f"）: {answer}")
+
+
+class Seen(unittest.TestCase):
+    def test_clean_and_seen(self):
+        self.assertEqual(evaluate(comments=[summary()])[0], {"state": "success", "description": "見つかった0件、対応0件、残り0件", "sha": HEAD})
+
+    def test_latest_commit_not_seen(self):
+        limit = "> ## Review limit reached\n> **Next included review available in 16 minutes.**"
+        for comments, checks, word in (
+                ([summary(covered=OLD)], [LIMIT], "上限"), ([summary(covered=OLD, extra=limit)], [], "16 minutes"),
+                ([summary(covered=OLD)], [{**LIMIT, "output": {"title": "Review cancelled"}}], "Review cancelled"),
+                ([summary(covered=OLD, extra="> Too many files!")], [{**LIMIT, "output": {"title": "Review skipped"}}], "分ける"),
+                ([summary(covered=OLD)], [{**LIMIT, "output": None}], "表示なし")):
+            status, report = evaluate(comments=comments, checks=checks)
+            self.assertEqual(status["state"], "failure", word)
+            self.assertIn(word, report)
+
+    def test_not_started_or_running_waits(self):
+        running = {**LIMIT, "status": "in_progress", "output": {"title": None}}
+        for comments, checks in (([], []), ([summary(covered=OLD)], [running]), ([], [{**LIMIT, "app": {"slug": "other"}}])):
+            self.assertEqual(evaluate(comments=comments, checks=checks)[0]["state"], "pending")
+
+    def test_coverage_must_be_a_review_of_the_head(self):
+        skipped = summary()
+        skipped["body"] = skipped["body"].replace('"reviewed"', '"skipped"')
+        self.assertNotEqual(evaluate(comments=[skipped])[0]["state"], "success")
+
+    def test_unreadable_summary_is_not_success(self):
+        status, report = evaluate(comments=[summary(merge=None)])
+        self.assertEqual(status["state"], "failure")
+        self.assertIn("印を読めない", report)
+
+    def test_somebody_else_cannot_pose_as_the_bot(self):
+        fake = {**summary(), "user": {"login": "coderabbitai", "type": "User"}}
+        self.assertEqual(evaluate(comments=[fake])[0]["state"], "pending")
+
+    def test_automated_pull_does_not_wait_but_findings_count(self):
+        bot = pull(author="dependabot[bot]")
+        self.assertEqual(evaluate(bot)[0]["state"], "success")
+        self.assertEqual(evaluate(bot, threads=[thread(False)])[0]["state"], "failure")
+        self.assertEqual(evaluate(pull(author="claude[bot]"))[0]["state"], "pending")
+
+    def test_draft_is_never_red(self):
+        self.assertEqual(evaluate(pull(draft=True), comments=[summary("High")])[0]["state"], "pending")
+
+
+class Findings(unittest.TestCase):
+    def left(self, **kwargs):
+        kwargs.setdefault("comments", [summary()])
+        status, report = evaluate(**kwargs)
+        return int(re.search(r"残り(\d+)件", status["description"])[1]), report
+
+    def test_threads(self):
+        self.assertEqual(self.left(threads=[thread(True), thread(False)])[0], 1)
+        self.assertEqual(self.left(threads=[thread(False, login="someone")])[0], 1)
+        two = "**一つ目**\n<!-- cr-comment:v1:aa -->\n**二つ目**\n<!-- cr-comment:v1:bb -->"
+        count, report = self.left(threads=[thread(True, two)])
+        self.assertEqual(count, 1)
+        self.assertIn("https://example.com/pull/1#t", report)
+
+    def test_marks_in_summary(self):
+        self.assertEqual(self.left(comments=[summary("🔵 Low")])[0], 1)
+        # loupedeck-standalone の102番と同じ形: 画像の名前にしか印が無い
+        count, report = self.left(comments=[summary("Moderate", extra='<img src="https://x/security-risk-v1/4.svg">', text="実機で確認してからマージするのが安全です。")])
+        self.assertEqual(count, 2)
+        self.assertIn("実機で確認してから", report)
+        self.assertIn("risk: High", report)
+        self.assertEqual(self.left(comments=[summary(extra='<img src="https://x/security-risk-v1/1.svg">')])[0], 0)
+        self.assertEqual(self.left(comments=[summary(extra='<img src="https://x/security-risk-v1/9.svg">')])[0], 1)
+
+    def test_pre_merge_checks(self):
+        rows = "| ![Passed](u)&nbsp;Title check | よい |\n| ![Warning](u)&nbsp;Docs | 足りない |\n| ![Error](u)&nbsp;Scope | 混ざっている |\n| ![Inconclusive](u)&nbsp;Issues | 分からない |"
+        self.assertEqual(self.left(comments=[summary(extra=rows)])[0], 3)
+
+    def test_findings_only_in_review_body(self):
+        body = "#### Architecture Findings\n" + row("一つ目の設計の指摘") + row("二つ目の設計の指摘", "minor")
+        for name in ("Additional comments", "Nitpick", "Outside diff"):
+            count, report = self.left(reviews=[review(body + "\n\n#### Inline Comments\n" + group(name, "範囲の外の指摘", "その二"))])
+            self.assertEqual(count, 4, name)
+            self.assertIn(name, report)
+            self.assertNotIn("自動では分けられない", report)
+
+    def test_same_finding_in_two_places_is_one(self):
+        text = "鍵の&#96;保存&#95;先&#96;が違います。直してください。"
+        extra = f"**Security architecture risk:** **🟠 High** · up to `x`\n- **Major · security · inferred:** [{text}](<https://github.com/a/b/pull/1#r>)"
+        self.assertEqual(self.left(comments=[summary(extra=extra)], reviews=[review("#### Architecture Findings\n" + row(text))] * 2)[0], 2)  # 印と指摘
+
+    def test_unknown_layout_is_reported_as_a_whole(self):
+        for one in (review("本文", layout=False), review("#### New Section\n- 指摘"), review(group("Nitpick", "a").replace("· 1", "· 2")), review("#### Architecture Findings\n- 別の書き方")):
+            count, report = self.left(reviews=[one])
+            self.assertGreaterEqual(count, 1)
+            self.assertIn("全部読む", report)
+            self.assertIn("https://example.com/r7", report)
+        self.assertEqual(self.left(reviews=[review("x", login="someone"), {**review(""), "body": ""}, {**review(""), "body": None}])[0], 0)
+
+
+class Record(unittest.TestCase):
+    def setUp(self):
+        self.review = review("#### Architecture Findings\n" + row("設計の指摘"))
+        self.report = evaluate(reviews=[self.review], comments=[summary("Moderate")])[1]
+
+    def state(self, *records):
+        return evaluate(reviews=[self.review], comments=[summary("Moderate"), *records])[0]["state"]
+
+    def test_filled_template_passes(self):
+        self.assertEqual(self.state(comment(record(self.report))), "success")
+        self.assertEqual(self.state(comment(record(self.report).replace("\n", "\r\n"))), "success")
+
+    def test_empty_or_vague_answers_do_not_count(self):
+        for answer in ("", "確認済み", "対応しました", "OK", "はい、問題ありません"):
+            self.assertEqual(self.state(comment(record(self.report, answer))), "failure", answer)
+
+    def test_every_number_needs_an_answer(self):
+        lines = record(self.report).splitlines()
+        self.assertEqual(self.state(comment("\n".join(lines[:-1]))), "failure")
+        self.assertEqual(self.state(comment("\n".join(lines[:-1])), comment(lines[0] + "\n" + lines[-1])), "success")
+
+    def test_only_trusted_people_can_record(self):
+        for association in ("NONE", "CONTRIBUTOR", "FIRST_TIME_CONTRIBUTOR"):
+            self.assertEqual(self.state(comment(record(self.report), association=association)), "failure")
+        self.assertEqual(self.state(comment(record(self.report), association="MEMBER", kind="Bot")), "failure")
+
+    def test_heading_is_required_and_code_is_ignored(self):
+        text = record(self.report)
+        for body in (text.replace("## ", ""), f"```\n{text}\n```"):
+            self.assertEqual(self.state(comment(body)), "failure")
+
+    def test_new_verdict_needs_a_new_answer(self):
+        again = evaluate(reviews=[self.review], comments=[summary("Moderate", text="別の心配があります。"), comment(record(self.report))])
+        self.assertIn("残り1件", again[0]["description"])
+
+
+class Output(unittest.TestCase):
+    def test_no_workflow_command_in_report(self):
+        text = "::error::x ##[error]y `code` | <b>"
+        report = evaluate(reviews=[review("#### Architecture Findings\n" + row(text))], comments=[summary("High", text=text)], threads=[thread(False, f"**{text}**")])[1]
+        self.assertNotIn("::", report)
+        self.assertNotIn("##[", report)
+
+    def run_main(self, pr):
+        with tempfile.TemporaryDirectory() as tmp:
+            nodes = [{"data": {"repository": {"pullRequest": {"reviewThreads": {"nodes": [thread(False)]}}}}}] * 2
+            data = {"pr": pr, "reviews": [[], [review("#### Architecture Findings\n" + row("設計"))]], "comments": [[summary()]], "threads": nodes, "checks": {"check_runs": []}}
+            args = []
+            for name, value in data.items():
+                Path(tmp, name).write_text(json.dumps(value), encoding="utf-8")
+                args += [f"--{name}", str(Path(tmp, name))]
+            with contextlib.redirect_stdout(io.StringIO()):
+                code = rc.main([*args, "--report", str(Path(tmp, "report")), "--status", str(Path(tmp, "status"))])
+            return code, json.loads(Path(tmp, "status").read_text(encoding="utf-8")) if Path(tmp, "status").exists() else None
+
+    def test_pages_are_joined(self):
+        code, status = self.run_main(pull())
+        self.assertEqual((code, status["state"]), (0, "failure"))
+        self.assertIn("残り3件", status["description"])
+        self.assertLessEqual(len(status["description"]), 140)
+
+    def test_broken_input_is_an_error(self):
+        self.assertEqual(self.run_main({"message": "Not Found"}), (2, None))
+
+
+class Copies(unittest.TestCase):
+    def test_workflow_is_the_template(self):
+        """このリポジトリのワークフローは、配るひな形と、先頭の説明と検査の置き場所だけが違う。"""
+        body = [p.read_text(encoding="utf-8").split("name: review-checks\n", 1)[1]
+                for p in (ROOT / ".github/workflows/review-checks.yml", SKILL / "assets/templates/ci_review_checks_template.yml")]
+        self.assertEqual(body[0].replace("/sdd/requirement-management/scripts/", "/scripts/"), body[1])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -25,7 +25,8 @@
 |-------------|----------|---------|
 | Actionable（Major/Minor） | インラインスレッド | `pulls/comments` + GraphQL `reviewThreads` |
 | Nitpick | Review body内の`<details>`タグ | `pulls/reviews`のbodyフィールド |
-| Summary | Issue Comment | `issues/comments` |
+| Architecture Findings・Outside diff・Additional comments | Review body内 | `pulls/reviews`のbodyフィールド（行のスレッドは付かない） |
+| Summary（要約・危険度の印・Pre-merge checks・上限の知らせ） | Issue Comment | `issues/comments` |
 
 ### Nitpickコメントの構造（Review body内）
 
@@ -80,7 +81,17 @@ Nitpickセクションを含む`<details>`ブロックを特定する。`summary
 
 ### Summaryコメントの構造（Issue Comment）
 
-PRの全体要約として投稿される。通常、修正対象のコメントではないため、スキップ対象とする。
+PRの全体要約として投稿される。要約の文（Walkthrough、Changes、図）はスキップしてよい。次のものは要約ではないので、スキップせずに読み、対応か理由を残す。
+
+| 拾うもの | 目印 |
+|---------|------|
+| Merge Risk（Minimal 以外）と、その理由の文 | `final_review_risk_start` 〜 `final_review_risk_end` のコメントの間、または画像の名前 `merge-pair-v1/N`（N は1〜5） |
+| Security / Architecture risk（Minimal 以外）と、その指摘 | `architecture_review_start` 〜 `architecture_review_end` の間、または画像の名前 `security-risk-v1/N` |
+| 落ちた Pre-merge checks | 表の行の印が `Passed` 以外（`Warning`・`Error`・`Inconclusive`） |
+| 最後に見たコミット | `final_review_risk_coverage` の `coveredCommitId`。先頭のコミットと違えば、最新の変更は見ていない |
+| 見ていない知らせ | `Review limit reached`・`Review skipped`・`Review failed` の見出し |
+
+まとめ欄は1つのコメントが書き換えられ続け、マージや上限で前の印が消えることがある。マージの前に読む。
 
 判定方法: bodyが以下のいずれかで始まる場合はSummary
 - `## Summary by CodeRabbit`
@@ -194,5 +205,5 @@ Review bodyやIssue Comment内のテキストからファイルパスを推定�
   - 条件1: 本文に肯定語（`LGTM`, `Great`, `Nice`, `Well done`等）を含む
   - 条件2: 本文に修正指示語（`fix`, `change`, `should`, `must`, `please`, `need`等）を含まない
   - 肯定語リストと修正指示語リストは外部設定（辞書）として管理し、プロジェクトごとの誤分類を防ぐ
-- summary: CodeRabbitの`## Summary`, `## Walkthrough`セクション。HTMLコメント `<!-- This is an auto-generated comment by CodeRabbit -->` を含む投稿もSummaryとして判定する
+- summary: CodeRabbitの`## Summary`, `## Walkthrough`セクション（上の「Summaryコメントの構造」にある、拾うものを除く）。HTMLコメント `<!-- This is an auto-generated comment by CodeRabbit -->` を含む投稿もSummaryとして判定する
 - 解決済み: GraphQL `isResolved: true`のスレッド

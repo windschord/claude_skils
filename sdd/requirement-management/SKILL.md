@@ -2,7 +2,7 @@
 name: requirement-management
 description: 要求・ユーザーストーリー・理由・用語・要求間の関係をYAMLレジストリで管理し、追加・変更・廃止のたびに要求間の整合性と矛盾を機械的に検証する。要求の追加/変更/削除、矛盾チェック、トレーサビリティ確認、ユーザーストーリーと受入条件の管理、要求と実装のずれを検出する品質ゲート（CI）・PR/Issueテンプレート・ブランチ戦略・リリースバージョン管理の導入が必要な場合に使用する。設計は実装時にPR本文・GitHubコメントに書くだけで永続化しない運用を前提とする。requirements-defining / software-designing / sdd-document-management の移行先。Do NOT use for 設計書の作成・永続化（設計はPRに書く）。
 metadata:
-  version: "1.5.0"
+  version: "1.6.0"
 ---
 
 # 要求管理スキル
@@ -225,6 +225,7 @@ python3 scripts/reqctl.py version                      # このスクリプト�
 ### スクリプト
 - `scripts/reqctl.py`: 検証・生成・影響分析ツール
 - `scripts/pr_checks.py`: プルリク本文の「作業時チェック」の答えがそろっているかを確かめるツール
+- `scripts/review_checks.py`: CodeRabbit の指摘と印が全部確かめられているかを調べるツール（`pr_checks.py` と同じフォルダに置く）
 
 ### テンプレート
 - `assets/templates/requirements_registry_template_ja.yaml`: 要求レジストリ雛形
@@ -235,6 +236,7 @@ python3 scripts/reqctl.py version                      # このスクリプト�
 - `assets/templates/ci_quality_gates_template.yml`: 5段階の品質ゲート
 - `assets/templates/work_checks_template_ja.md`: 作業時チェックの10個の問い（CLAUDE.md に入れる節）
 - `assets/templates/ci_pr_checks_template.yml`: 作業時チェックの答えを確かめるCI
+- `assets/templates/ci_review_checks_template.yml`: CodeRabbit の確認が残っている間は止めるCI（CodeRabbit を使うリポジトリだけ）
 - `assets/templates/release_template.yml`: release-please のワークフロー（リリース用PRに人の確認ゲート付き）
 - `assets/templates/release_please_config.json` / `release_please_manifest.json`: release-please の設定
 - `assets/templates/approval_comment_template_ja.md`: 実機・手動検証の承認記録（PRコメント）

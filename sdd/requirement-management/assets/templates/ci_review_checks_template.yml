@@ -1,0 +1,78 @@
+# CodeRabbit の確認: 指摘と印が残っている間、または最新の変更を CodeRabbit が見ていない間は、マージできないようにする
+# 配置: .github/workflows/review-checks.yml（scripts/review_checks.py と scripts/pr_checks.py はスキルからコピーする）
+# 使い方: ブランチ保護で review-checks を必須チェックにする（登録しないと、落ちてもマージできる）。CodeRabbit を使うリポジトリだけに置く。
+# 結果は、プルリクの先頭のコミットに review-checks という印で付く。印の「Details」を開くと、残っている指摘と、コメントのひな形が読める。
+# main に入っているこのファイルと検査だけが動く（プルリクの中のコードは取り出さず、動かさない）。そのため、入れたプルリク自身では動かない。
+name: review-checks
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+  issue_comment: # CodeRabbit がまとめ欄を書き直したとき、確認の記録を書いたとき
+    types: [created, edited, deleted]
+  workflow_dispatch: # スレッドを解決済みにしただけでは何も起きないので、手でも動かせるようにする
+    inputs:
+      pr:
+        description: プルリクの番号
+        required: true
+
+permissions: {}
+
+concurrency: # 待っている分は最後の1つだけが残る。動いている分は止めない（途中で止めると、古い印が残る）
+  group: review-checks-${{ github.event.pull_request.number || github.event.issue.number || inputs.pr }}
+
+jobs:
+  evaluate:
+    if: github.event_name != 'issue_comment' || (github.event.issue.pull_request && github.event.issue.state == 'open')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
+      statuses: write # 先頭のコミットに印を付ける
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ github.event.pull_request.number || github.event.issue.number || inputs.pr }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - name: 先頭のコミットを調べ、調べ終わるまで止めておく
+        id: pr
+        run: |
+          [[ "$PR" =~ ^[0-9]+$ ]] || { echo "::error::プルリクの番号ではありません"; exit 1; }
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" > "$RUNNER_TEMP/pr.json"
+          sha=$(jq -er .head.sha "$RUNNER_TEMP/pr.json")
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$sha" -f context=review-checks -f state=pending -f target_url="$RUN_URL" -f description="調べているところ" --silent
+      - name: 指摘・印・記録を集めて調べる
+        env:
+          SHA: ${{ steps.pr.outputs.sha }}
+          QUERY: |
+            query($owner: String!, $repo: String!, $pr: Int!, $endCursor: String) {
+              repository(owner: $owner, name: $repo) { pullRequest(number: $pr) {
+                reviewThreads(first: 100, after: $endCursor) {
+                  pageInfo { hasNextPage endCursor }
+                  nodes { isResolved path comments(first: 1) { nodes { author { login } body url } } }
+                } } } }
+        run: |
+          cd "$RUNNER_TEMP"
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls/$PR/reviews?per_page=100" > reviews.json
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/issues/$PR/comments?per_page=100" > comments.json
+          gh api graphql --paginate --slurp -f query="$QUERY" -f owner="$GITHUB_REPOSITORY_OWNER" -f repo="${GITHUB_REPOSITORY#*/}" -F pr="$PR" > threads.json
+          gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs?check_name=CodeRabbit" > checks.json
+          python3 -I "$GITHUB_WORKSPACE/scripts/review_checks.py" --pr pr.json --reviews reviews.json --comments comments.json \
+            --threads threads.json --checks checks.json --report report.md --status status.json
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f context=review-checks -f state="$(jq -er .state status.json)" \
+            -f target_url="$RUN_URL" -f description="$(jq -er .description status.json)" --silent
+      - name: 調べられなかったときは、止めたままにする
+        if: failure() && steps.pr.outputs.sha
+        env:
+          SHA: ${{ steps.pr.outputs.sha }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f context=review-checks -f state=error \
+            -f target_url="$RUN_URL" -f description="調べられなかった。Details の記録を見て、もう一度動かす" --silent

@@ -119,11 +119,43 @@ OKとして扱うのは、承認者本人がClaudeに直接書いた発言だけ
 
 **機械では見ないもの:** 答えが正しいか、レビューの指摘を直したあとに1〜4へ答え直したか。どちらもレビューで確かめます。レビューを頼むときに、答えを1つ選んで実際に試してもらいます。
 
+## CodeRabbit の確認（指摘と印の見落とし防止）
+
+CodeRabbit は、指摘を1か所にまとめて書きません。行の指摘だけを見ると、ほかの場所の指摘と危険度の印を見落とします。また、CodeRabbit 自身のチェックは、指摘が残っていても、無料枠の上限で見ていなくても、必須チェックとしては通ります（[公式の説明](https://docs.coderabbit.ai/pr-reviews/status-check)）。そこで、確認が残っている間は `review-checks` で止めます。
+
+| 書かれる場所 | 中身 | 済んだとみなす条件 |
+|---|---|---|
+| 行の指摘 | 行に付くスレッド | 解決済みになっている。1つのスレッドに指摘が2つ以上あれば、記録も要る |
+| レビュー本文 | Architecture Findings、Outside diff、Nitpick、Additional comments | 記録がある |
+| まとめ欄 | Merge Risk、Security / Architecture risk（Minimal 以外）、落ちた Pre-merge checks | 記録がある |
+| まとめ欄の対象コミット | CodeRabbit が最後に見たコミット | プルリクの先頭のコミットと同じ |
+
+記録は、プルリクのコメントに次の形で書きます。番号とひな形は、`review-checks` の印の「Details」から開いた記録に出ます。
+
+```markdown
+## CodeRabbit の確認
+
+- `1a2b3c4d`（まとめ欄・Merge Risk）: 直した（コミット abc1234）。全消去の間は保存できないようにした
+- `5e6f7a8b`（レビュー本文・Architecture・Minor）: 直さない。起動時に1回だけ通る処理で、同時に動く相手がいない
+```
+
+- 数えるのは、リポジトリに書き込める人のコメントだけです。「確認済み」だけの答えは数えません。
+- 番号は指摘の文から作ります。CodeRabbit が見直して文を変えると番号も変わり、答え直しになります。
+- 本文が知らない形のときは、見落としにせず、本文の全体を1件として答えを求めます。まとめ欄の印を読めないときは落とします。
+- 下書きの間は、赤い印ではなく「待ち」にします。
+- Dependabot など自動のプルリクは、CodeRabbit が見るのを待ちません（CodeRabbit は bot のプルリクを見ないため）。指摘があれば、ほかと同じく確かめます。
+- 上限で見ていないときに、記録だけで通す方法はありません。枠が空いてから `@coderabbitai review` とコメントして、見てもらいます。
+
+**動く条件:** プルリクを作ったとき、コミットを足したとき、プルリクにコメントが付いたとき（CodeRabbit がまとめ欄を書き直したときも含む）です。スレッドを解決済みにしただけでは動かないので、記録のコメントを最後に書くか、Actions の画面から手で動かします。
+
+**機械では見ないもの:** 答えや返信が正しいか。レビューで確かめます。
+
 ## 導入手順
 
 0. 新規リポジトリは `repo_layout_ja.md` の構成にする。既存リポジトリは構成を変えず、`--dir` とCIのパスを読み替え、`trace` の対象を `glossary.yaml` の `policy.trace_src` / `trace_tests` に書く（CIと手元で同じフォルダを検査するため）。既存リポジトリは、あわせて次の「既存リポジトリへの導入」を行う。CUEを使うなら `assets/templates/spec_schema_template.cue` を `spec/schema.cue` に置き、`policy.canonical_files` を `[requirements.yaml]` にする。
 1. `assets/templates/ci_quality_gates_template.yml` を `.github/workflows/quality-gates.yml` に置き、段4・段5のコマンドをプロジェクトのものに差し替える。
 2. `assets/templates/pull_request_template_ja.md` を `.github/PULL_REQUEST_TEMPLATE.md` に置く。続けて作業時チェックを入れる。`work_checks_template_ja.md` の中身を `CLAUDE.md` に足し（無ければ作る）、`scripts/pr_checks.py` を `scripts/` にコピーし、`ci_pr_checks_template.yml` を `.github/workflows/pr-checks.yml` に置く。
+   CodeRabbit を使うリポジトリでは、`scripts/review_checks.py` も `scripts/` にコピーし、`ci_review_checks_template.yml` を `.github/workflows/review-checks.yml` に置く。`main` に入っているものだけが動くので、入れたプルリク自身では動かない。
 3. `assets/templates/issue_*_ja.yml` を `.github/ISSUE_TEMPLATE/` に置く。
 4. （任意）release-please でリリースを管理するなら、`assets/templates/release_template.yml` を `.github/workflows/release-please.yml` に置き、`release_please_*.json` を置く（手順は `branch_release_ja.md`）。リリース用PRは `GITHUB_TOKEN` で作られ、CIは承認待ちになり自動では動かないので、マージ前に人がリリース用PRの「Approve workflows to run」を押すか `main` を取り込み、CIを動かす（`branch_release_ja.md` の手順3）。置かないときは、`human-review-gate` を必須チェックにしない。その場合、確認記録の期限切れ・要再確認をCIで判定するのは、品質ゲートの `human-review-nightly`（夜間と `main` への push で実行。確認待ちの「未確認」では落とさず、期限切れ・要再確認など確認済みの記録が後から悪くなったものだけで落とす。必須チェックにはしない）だけになる。未確認のまま使い続けないよう、確認待ちはPRの確認項目で追う。
 5. CI基盤はGitHub Actionsのみを対象とする。ブランチ保護で `stage1`〜`stage4` と `release-freeze`・`pr-checks`、残した場合だけ `stage5-formal` を必須チェックにする（消したジョブを登録すると、報告されないチェックを待ち続けて全PRがマージできなくなる。`human-review-nightly` は必須にしない。手順は `branch_release_ja.md`）。必須チェックにしないと、ゲートが落ちてもマージできてしまう。
@@ -139,6 +171,7 @@ OKとして扱うのは、承認者本人がClaudeに直接書いた発言だけ
    - `true` と `1` のように、型だけが違う値を同じ `key` に主張している。
    - `policy` のリストが `null` になっている。`aliases` の要素か `rationale.why` が文字列でない。
    - 自動テストの `ref` がフォルダを指している。
+10. 1.6.0 より前の版から上げるとき、CodeRabbit を使っていれば、手順2の `review-checks` を入れる。`pr_checks.py` も同じ版に差し替える（`review_checks.py` が中の関数を使うため）。必須チェックに足すのは、マージして、どれかのプルリクで印が1度付いてからにする。足した時点で開いているプルリクには印がまだ無いので、何かコメントを書くと動く。
 
 ## 既存リポジトリへの導入
 
@@ -159,6 +192,8 @@ release-please を入れるときは、`release-type` を言語に合わせ、�
 - `pr-checks` は、答えが書かれていることまでを確かめる。形だけの答え、誤った答え、「該当なし」の別の言い回しは通ることがあるので、レビューで確かめる。
 - 下書きの間は成功で終わるため、「Ready for review」を押した直後は、下書きのときの成功が数秒残る。押した後は、`pr-checks` が動き直してからマージする。
 - `pr-checks` は `pull_request` で動く。マージキューを使うリポジトリでは `merge_group` でも報告する必要があるが、テンプレートは対応していない。
+- `review-checks` は、CodeRabbit の本文の書き方（見出しと、目に見えない目印）に頼っている。書き方が変わったときは通さない側に倒すが、まったく新しい場所に書かれた指摘には気づけない。
+- `review-checks` は、うっかりの見落としを防ぐための仕組みで、書き込める人がわざと避けることは防がない。
 - 確認記録と確認対象の結び付き（`verified_digest`）は、要求文と検証手段の記述が変わったことまでを検出する。記述を変えずに実装だけが変わった場合は検出しないので、実装の変更で実機の挙動が変わるときは、PRの確認項目で確認のやり直しを判断する。
 - 確認し直した結果、止まった版を出せないと分かったとき（実機で要求を満たしていないなど）にリリースを取りやめる手順は、まだ決めていない。止まっているリリース用PRのラベル `autorelease: pending` を外すと `release-freeze` は止めなくなるが、その版の番号は使われないまま欠け、release-please の次のリリースの扱いも確かめていない。
 - `release-freeze` は、人の確認が要る要求の確認対象だけを止める。テストだけで確かめる要求の変更は止めない（タグの版のテストはリリース用PRのCIで通っている）。実装だけの変更で実機の挙動が変わる場合も止めない（上の `verified_digest` の限界と同じ）。

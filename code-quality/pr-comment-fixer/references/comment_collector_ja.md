@@ -19,7 +19,7 @@ PRの全未対応コメントを3つのAPIソースとGraphQLから統合的に�
 │    → インラインコメントの詳細(diff_hunk, path, line等)       │
 │                                                             │
 │  Step 3.5: REST GET /issues/{issue_number}/comments          │
-│    → PR全体コメント（botのSummary等、通常スキップ）           │
+│    → PR全体コメント（まとめ欄の印は拾う。要約はスキップ）     │
 │                                                             │
 │  Step 4: 統合・重複排除                                      │
 │    → path+line+内容で判定                                    │
@@ -191,7 +191,7 @@ Step 1-3.5の結果を統合し、同一指摘の重複を除去する。
 1. **GraphQL reviewThreads** — `isResolved`状態を持つため最優先
 2. **REST pulls/comments** — `diff_hunk`を持つため詳細情報が豊富
 3. **REST pulls/reviews body** — 補完情報
-4. **REST issues/comments** — PR全体コメント（通常はsummary/praiseとしてスキップ、必要時のみ補完）
+4. **REST issues/comments** — PR全体コメント（要約とpraiseはスキップ。CodeRabbit のまとめ欄にある危険度の印、落ちた Pre-merge checks、上限の知らせは必ず拾う）
 
 ### 統合結果の構造
 

@@ -83,6 +83,7 @@ claude_skils/
 │   ├── github-slug.mjs                # GitHubスラグ生成
 │   ├── lint-skills.sh                 # スキル定義リント
 │   ├── test_pr_checks.py              # 作業時チェックの検査（pr_checks.py）の回帰テスト
+│   ├── test_review_checks.py          # CodeRabbit の確認の検査（review_checks.py）の回帰テスト
 │   └── test_reqctl.py                 # 要求の検査ツール（reqctl.py）の回帰テスト
 ├── CLAUDE.md                          # Claude Code用ガイド（スキル内部リソース）
 ├── README.md                          # このファイル
@@ -94,7 +95,7 @@ claude_skils/
 │   │   └── references/
 │   ├── requirement-management/        # 要求管理スキル（YAMLレジストリ＋矛盾検証）
 │   │   ├── SKILL.md
-│   │   ├── scripts/                   # reqctl.py（検証・生成・影響分析）、pr_checks.py（作業時チェック）
+│   │   ├── scripts/                   # reqctl.py（検証・生成・影響分析）、pr_checks.py（作業時チェック）、review_checks.py（CodeRabbit の確認）
 │   │   ├── assets/templates/
 │   │   └── references/
 │   ├── requirements-defining/         # 要件定義サブスキル（非推奨）

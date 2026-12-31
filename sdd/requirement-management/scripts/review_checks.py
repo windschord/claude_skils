@@ -1,0 +1,268 @@
+#!/usr/bin/env python3
+"""CodeRabbit の指摘と印が、全部確かめられているかを調べる。
+
+使い方（CI からは ci_review_checks_template.yml が呼ぶ）:
+  python3 -I scripts/review_checks.py --pr pr.json --reviews reviews.json --comments comments.json \\
+      --threads threads.json --checks checks.json --report report.md --status status.json
+
+渡すのは GitHub の API の応答。reviews・comments は `gh api --paginate --slurp` の形（ページの配列）、
+threads は GraphQL の reviewThreads を同じ形で取ったもの、checks は先頭のコミットの check-runs。
+
+見る場所:
+  1. 行の指摘（スレッド）。解決済みになっているか。1つのスレッドに指摘が2つ以上あれば、確認の記録も要る
+  2. レビュー本文だけにある指摘（Architecture Findings、Outside diff、Nitpick、Additional comments）
+  3. まとめ欄の印（Merge Risk、Security / Architecture risk）と、落ちた Pre-merge checks
+  4. 最新のコミットを CodeRabbit が見たか（無料枠の上限、見送り、失敗）
+2と3には GitHub の「解決済み」が無いので、プルリクのコメント「## CodeRabbit の確認」に、番号ごとの答えを書く。
+
+答えが正しいかは見ない。依存は標準ライブラリと、同じフォルダの pr_checks.py。
+終了コード: 0=調べられた（結果は status.json）、2=入力を読めなかった。
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import html
+import json
+import re
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from pr_checks import AUTOMATED_AUTHORS, MARK_ONLY, MIN_ANSWER, normalize  # noqa: E402
+
+BOT = "coderabbitai"  # REST の login は「coderabbitai[bot]」、GraphQL と check-run では「coderabbitai」
+RECORD = "CodeRabbit の確認"
+# 公開リポジトリでは誰でもコメントできるので、書き込める人の記録だけを数える
+TRUSTED = ("OWNER", "MEMBER", "COLLABORATOR")
+LEVELS = {"1": "Minimal", "2": "Low", "3": "Moderate", "4": "High", "5": "Critical"}
+
+SUMMARY = "summarize by coderabbit.ai"
+LAYOUT = "<!-- actionable-findings-layout:v1 -->"
+SECTIONS = {"Inline Comments", "Architecture Findings"}
+FENCED = re.compile(r"^(`{3,}|~{3,})[^\n]*\n.*?^\1[ \t]*$", re.S | re.M)
+ROW = re.compile(r"<!-- actionable-architecture-row:start -->(.*?)<!-- actionable-architecture-row:end -->", re.S)
+MARKER = re.compile(r"<!-- cr-comment:v1:([0-9a-f]+) -->")
+GROUP = re.compile(r'<summary>(?:(?!</summary>).)*alt="(Additional comments|Nitpick|Outside diff)"(?:(?!</summary>).)*?·\s*(\d+)\s*</summary>', re.S)
+COVERAGE = re.compile(r"<!-- final_review_risk_coverage:(\{.*?\}) -->")
+MERGE_RISK = re.compile(r"\*\*Merge Risk:\*\*\s*\*\*([^*\n]+)\*\*")
+MERGE_BADGE = re.compile(r"merge-(?:pair|risk)-v1/(\d)")
+SECURITY_RISK = re.compile(r"\*\*(?:Security architecture|Architecture) risk:\*\*\s*\*\*([^*\n]+)\*\*")
+SECURITY_BADGE = re.compile(r"security-risk-v1/(\d)")
+FINDING = re.compile(r"^- \*\*(\w+) · [^*\n]*\*\*(.*)$", re.M)
+PREMERGE = re.compile(r"^\|\s*!\[(?!Passed\])(\w+)\]\([^)]*\)(?:&nbsp;)?\s*([^|]*?)\s*\|(.*)\|\s*$", re.M)
+ANSWER = re.compile(r"^\s*[-*]\s+`([0-9a-f]{8})`(?:\s*（[^）]*）)?\s*[:：]\s*(.*)$")
+
+
+def plain(text: str) -> str:
+    """見出しや記号の飾り、リンク先、コメントを外した文。同じ指摘が別の場所にあるとき、同じ文になる。"""
+    text = re.sub(r"<!--.*?-->", "", text, flags=re.S)
+    text = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", text)
+    text = re.sub(r"\]\(<?[^)>\s]*>?\)", "]", text)
+    text = html.unescape(re.sub(r"<[^>]+>", " ", text))
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def make_id(*parts: str) -> str:
+    return hashlib.sha256(normalize(" ".join(parts)).encode()).hexdigest()[:8]
+
+
+def snippet(text: str, size: int = 90) -> str:
+    """報告に載せる短い文。CI への命令や表の崩れになる文字は落とす。"""
+    text = re.sub(r"[<>|`\[\]*\\]", "", text).replace("::", ":")
+    return text[:size] + ("…" if len(text) > size else "")
+
+
+def level_of(text: str) -> str:
+    words = re.findall(r"[A-Za-z]+", text)
+    return words[-1].capitalize() if words else "不明"
+
+
+def by_bot(entry: dict) -> bool:
+    return entry["user"]["login"] == f"{BOT}[bot]"
+
+
+def body_items(review: dict) -> dict[str, str]:
+    """レビュー本文だけにある指摘。読み方が分からない本文は、丸ごと1件として返す（見落としにしない）。"""
+    body = FENCED.sub("", (review["body"] or "").replace("\r\n", "\n"))
+    if not body.strip():
+        return {}
+    found: dict[str, str] = {}
+    rows = ROW.findall(body)
+    for row in rows:
+        severity = re.search(r"<!-- severity:(\w+) -->", row)
+        found[make_id(plain(row))] = f"レビュー本文・Architecture・{severity[1].capitalize() if severity else '不明'}: {plain(row)}"
+    groups = list(GROUP.finditer(body))
+    markers = list(MARKER.finditer(body))
+    start = 0
+    for marker in markers:
+        head = [g for g in groups if g.end() <= marker.start()]
+        begin = max(start, head[-1].end() if head else 0)
+        found[marker[1][:8]] = f"レビュー本文・{head[-1][1] if head else '不明'}: {plain(body[begin:marker.start()])}"
+        start = marker.end()
+    known = (LAYOUT in body and set(re.findall(r"^#### +(.+?)\s*$", body, re.M)) <= SECTIONS
+             and sum(int(g[2]) for g in groups) == len(markers)
+             and (rows or "#### Architecture Findings" not in body))
+    if not known:
+        found[make_id("review", str(review["id"]))] = f"レビュー本文の全体（自動では分けられない形。{review['html_url']} を開いて全部読む）"
+    return found
+
+
+def risk_item(name: str, level: str, text: str) -> dict[str, str]:
+    if level == "Minimal":
+        return {}
+    return {make_id(name, level, text): f"まとめ欄・{name}: {level}。{text or '理由は CodeRabbit の画面にだけある（印から開く）'}"}
+
+
+def summary_items(body: str) -> dict[str, str]:
+    found: dict[str, str] = {}
+    merge = MERGE_RISK.search(body)
+    badge = MERGE_BADGE.search(body)
+    if merge or badge:
+        part = body[body.find("<!-- final_review_risk_start -->"):body.find("<!-- final_review_risk_end -->")]
+        lines = [line for line in re.sub(r"<!--.*?-->", "", part, flags=re.S).splitlines() if "View Merge Risk details" not in line]
+        found.update(risk_item("Merge Risk", level_of(merge[1]) if merge else LEVELS.get(badge[1], "不明"), plain("\n".join(lines))))
+    findings = [(severity, plain(re.sub(r"\[Earlier review\]\([^)]*\)", "", text)).removeprefix("[").removesuffix("]")) for severity, text in FINDING.findall(body)]
+    security = SECURITY_RISK.search(body)
+    badge = SECURITY_BADGE.search(body)
+    if security or badge:
+        found.update(risk_item("Security / Architecture risk", level_of(security[1]) if security else LEVELS.get(badge[1], "不明"),
+                               f"指摘{len(findings)}件（下にあれば、そちらにも答える）" if findings else ""))
+    for severity, text in findings:
+        found[make_id(text)] = f"まとめ欄・Architecture・{severity}: {text}"
+    for kind, name, text in PREMERGE.findall(body):
+        found[make_id("pre-merge", name, plain(text))] = f"まとめ欄・Pre-merge checks・{kind}: {plain(name)}。{plain(text)}"
+    return found
+
+
+def coverage(body: str, head: str) -> bool:
+    match = COVERAGE.search(body)
+    data = json.loads(match[1]) if match else {}
+    return data.get("kind") == "reviewed" and data.get("coveredCommitId") == head
+
+
+def unseen_reason(body: str, checks: list[dict]) -> tuple[str, str, str]:
+    """最新のコミットを見ていない時の (state, 短い理由, 次にすること)。"""
+    check = checks[0] if checks else None
+    title = snippet(plain(((check or {}).get("output") or {}).get("title") or ""), 60)
+    if check and check["status"] != "completed":
+        return "pending", "CodeRabbit が最新の変更を見ているところ", "終わると、この検査がもう一度動く。何もしなくてよい"
+    if "rate limited" in title.lower() or "## Review limit reached" in body:
+        wait = re.search(r"Next included review available in ([^.*\n]{1,40})", body)
+        when = f"（まとめ欄の表示では、あと {snippet(wait[1], 40)}）" if wait else ""
+        return ("failure", "無料枠の上限で、CodeRabbit が最新の変更を見ていない",
+                f"マージせずに持ち主へ知らせる。枠が空いたら{when}、プルリクに「@coderabbitai review」とコメントする")
+    if "Too many files" in body:
+        return "failure", "ファイルが多すぎて、CodeRabbit が見ていない", "プルリクを分ける。分けられない時は、持ち主に進め方を聞く"
+    if check:
+        return "failure", f"CodeRabbit が最新の変更を見ていない（{title or '理由の表示なし'}）", "プルリクに「@coderabbitai review」とコメントする。それでも見ない時は、持ち主に進め方を聞く"
+    return "pending", "CodeRabbit がまだ見ていない", "しばらく待っても始まらない時は、プルリクに「@coderabbitai review」とコメントする"
+
+
+def answers(comments: list[dict]) -> dict[str, str]:
+    """「## CodeRabbit の確認」のコメントにある、番号ごとの答え。中身の無い答え（「確認済み」だけなど）は数えない。"""
+    result: dict[str, str] = {}
+    for comment in comments:
+        if comment["author_association"] not in TRUSTED or comment["user"]["type"] == "Bot":
+            continue
+        body = FENCED.sub("", (comment["body"] or "").replace("\r\n", "\n"))
+        if not re.search(rf"^#+ *{RECORD}", body, re.M):
+            continue
+        for line in body.splitlines():
+            match = ANSWER.match(line)
+            if match and len(MARK_ONLY.sub("", normalize(match[2]))) >= MIN_ANSWER:
+                result[match[1]] = match[2]
+    return result
+
+
+def evaluate(pr: dict, reviews: list[dict], comments: list[dict], threads: list[dict], checks: list[dict]) -> tuple[dict, str]:
+    head = pr["head"]["sha"]
+    summary = next((c["body"].replace("\r\n", "\n") for c in reversed(comments) if by_bot(c) and SUMMARY in c["body"]), "")
+    checks = [c for c in checks if c["app"]["slug"] == BOT]
+    items: dict[str, str] = {}
+    for review in reviews:
+        if by_bot(review):
+            items.update(body_items(review))
+    for key, text in summary_items(summary).items():
+        items.setdefault(key, text)
+    for thread in threads:
+        first = thread["comments"]["nodes"][0]
+        ids = MARKER.findall(first["body"])
+        if first["author"] and first["author"]["login"] == BOT and len(ids) > 1:
+            items[make_id("thread", *ids)] = f"行の指摘・1つのスレッドに指摘が{len(ids)}件: {first['url']}"
+    open_threads = [t for t in threads if not t["isResolved"]]
+    done = answers(comments)
+    left = {key: text for key, text in items.items() if key not in done}
+
+    total = len(threads) + len(items)
+    remaining = len(open_threads) + len(left)
+    counts = f"見つかった{total}件、対応{total - remaining}件、残り{remaining}件"
+    seen = coverage(summary, head)
+    # 自動の依存更新などは、CodeRabbit が見ない決まりなので待たない。指摘があれば、ほかと同じく確かめる
+    exempt = pr["user"]["login"] in AUTOMATED_AUTHORS
+    steps: list[str] = []
+    if seen and not (MERGE_RISK.search(summary) or MERGE_BADGE.search(summary)):
+        state, why = "failure", "まとめ欄の印を読めない（CodeRabbit の書き方が変わったおそれ）"
+        steps.append("まとめ欄を開いて自分で読み、review_checks.py の読み方を直す")
+    elif seen or exempt:
+        state, why = ("success", "") if not remaining else ("failure", "")
+    else:
+        state, why, step = unseen_reason(summary, checks)
+        steps.append(step)
+    if open_threads:
+        steps.append("行の指摘を直すか、直さない理由を返信して、スレッドを解決済みにする")
+    if left:
+        steps.append(f"下のひな形をプルリクのコメントに書き、番号ごとに、直したコミットか直さない理由を書く（見出しは「## {RECORD}」のまま）")
+    if open_threads and not left:
+        steps.append(f"解決済みにしただけでは検査が動かないので、「## {RECORD}」とだけ書いたコメントを足すか、この検査を手で動かす")
+    if state == "failure" and pr["draft"]:
+        state = "pending"  # 下書きはマージできないので、赤い印にしない
+
+    report = [f"# CodeRabbit の確認: {'すべて済み' if state == 'success' else '確認が残っている'}", "",
+              f"- 対象のコミット: {head}", f"- {counts}（行の指摘{len(threads)}件、本文とまとめ欄{len(items)}件）"]
+    report += [f"- {why}"] if why else []
+    report += ["- 自動のプルリクなので、CodeRabbit が見るのを待たない"] if exempt and not seen else []
+    if steps:
+        report += ["", "## 次にすること", "", *(f"{n}. {step}" for n, step in enumerate(steps, 1))]
+    if open_threads:
+        report += ["", "## 解決していない行の指摘", ""]
+        for thread in open_threads:
+            first = thread["comments"]["nodes"][0]
+            title = re.search(r"^\*\*(?!<)([^*\n]+)\*\*\s*$", first["body"], re.M)
+            report.append(f"- {snippet(thread['path'], 120)}: {snippet(title[1] if title else plain(first['body']))} {first['url']}")
+    if left:
+        report += ["", "## 答えがまだ無い指摘と印", "", *(f"- {key} {snippet(text, 200)}" for key, text in left.items()),
+                   "", "## コメントのひな形", "", "```markdown", f"## {RECORD}", "",
+                   *(f"- `{key}`（{snippet(text.split(':')[0], 60)}）: " for key, text in left.items()), "```"]
+    description = f"{why}。{counts}" if why else counts
+    return {"state": state, "description": description[:140], "sha": head}, "\n".join(report) + "\n"
+
+
+def pages(path: str) -> list[dict]:
+    return [entry for page in json.loads(Path(path).read_text(encoding="utf-8")) for entry in page]
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="CodeRabbit の指摘と印が、全部確かめられているかを調べる")
+    for name in ("pr", "reviews", "comments", "threads", "checks"):
+        parser.add_argument(f"--{name}", required=True, help="GitHub の API の応答")
+    parser.add_argument("--report", required=True, help="人が読む結果の書き出し先（Markdown）")
+    parser.add_argument("--status", required=True, help="コミットに付ける印の書き出し先（JSON）")
+    args = parser.parse_args(argv)
+    try:
+        pr = json.loads(Path(args.pr).read_text(encoding="utf-8"))
+        threads = [node for page in json.loads(Path(args.threads).read_text(encoding="utf-8"))
+                   for node in page["data"]["repository"]["pullRequest"]["reviewThreads"]["nodes"]]
+        checks = json.loads(Path(args.checks).read_text(encoding="utf-8"))["check_runs"]
+        status, report = evaluate(pr, pages(args.reviews), pages(args.comments), threads, checks)
+        Path(args.report).write_text(report, encoding="utf-8")
+        Path(args.status).write_text(json.dumps(status, ensure_ascii=False), encoding="utf-8")
+    except (OSError, ValueError, KeyError, TypeError, IndexError) as error:
+        print(f"::error::入力を読めませんでした（{type(error).__name__}）")
+        return 2
+    print(report)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

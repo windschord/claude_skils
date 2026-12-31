@@ -118,13 +118,13 @@ PR番号を受け取る
 | 1 | GraphQL reviewThreads | 未解決インラインスレッド | isResolved判定 |
 | 2 | REST pulls/reviews | レビュー本文（body） | Nitpick等の抽出 |
 | 3 | REST pulls/comments | インラインコメント詳細 | path/line/diff_hunk |
-| 4 | REST issues/comments | PR全体コメント | Summary等（通常スキップ） |
+| 4 | REST issues/comments | PR全体コメント | まとめ欄の印・落ちた Pre-merge checks・上限の知らせ（要約の文はスキップ） |
 
 #### bot別コメント構造
 
 **詳細**: [references/bot_comment_patterns_ja.md](references/bot_comment_patterns_ja.md)
 
-- **CodeRabbit**: Actionable → インラインスレッド、Nitpick → Review body内`<details>`タグ、Summary → Issueコメント
+- **CodeRabbit**: Actionable → インラインスレッド、Nitpick → Review body内`<details>`タグ、Summary（危険度の印と Pre-merge checks を含む） → Issueコメント
 - **Copilot**: インラインコメント + suggestion形式
 - **その他**: 汎用パーサーで処理
 
@@ -143,7 +143,7 @@ PR番号を受け取る
 | `already-addressed` | 既にcommitで修正済み | スキップ |
 
 分類基準:
-- `type`が`praise`または`summary` → スキップ
+- `type`が`praise`または`summary` → スキップ（CodeRabbit のまとめ欄にある危険度の印、落ちた Pre-merge checks、上限で見ていない知らせは`summary`にせず、manual-required として報告する）
 - `type`が`question` → manual-required
 - `path`がnull → manual-required
 - セキュリティ/アーキテクチャに関する`critical`指摘 → manual-required
@@ -199,7 +199,7 @@ push後、botが再レビューを生成するまで待機する:
 
 1. GraphQL reviewThreadsで`isResolved: false`のスレッド = 0
 2. Review body内の未対応コメント = 0
-3. CIチェックが全てpass
+3. CIチェックが全てpass（CodeRabbit のチェックは、上限で見ていなくても通るので、まとめ欄で最新のコミットを見たかを確かめる）
 4. 新規レビューが検出されていない
 
 ### Step 7: レポート出力
