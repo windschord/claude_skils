@@ -313,7 +313,7 @@ def evaluate(pr: dict, reviews: list[dict], comments: list[dict], threads: list[
         state, why = ("success", "") if not remaining else ("failure", "")
     elif covered and not checks:
         state, why = "failure", "CodeRabbit のチェックが無く、見直しの途中かどうか分からない"
-        steps.append("CodeRabbit の設定（`reviews.review_progress`）で、進み具合をチェックに出すようにしてから、プルリクに「@coderabbitai review」とコメントする")
+        steps.append("CodeRabbit の進み具合がチェックに出るようにしてから（設定 `reviews.review_progress` と、GitHub App のチェックへの書き込みの許可を見る）、プルリクに「@coderabbitai review」とコメントする")
     else:
         state, why, step = unseen_reason(summary, checks)
         steps.append(step)

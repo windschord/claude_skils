@@ -17,12 +17,12 @@ on:
 permissions: {}
 
 concurrency: # 待っている分は最後の1つだけが残る。動いている分は止めない（途中で止めると、古い印が残る）
-  # 関わりの無い人のコメントは別の組にする（同じ組だと、何もしない実行が、待っている実行を取り消す）
+  # 動かさないコメント（関わりの無い人のもの、人の行の指摘、フォークの行の指摘）は別の組にする（同じ組だと、何もしない実行が、待っている実行を取り消す）
   group: >-
     review-checks-${{ github.event.comment && github.event.comment.user.login != 'coderabbitai[bot]' &&
-    (github.event_name == 'pull_request_review_comment' ||
-    !contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR", "CONTRIBUTOR"]'), github.event.comment.author_association)) &&
-    github.run_id || github.event.pull_request.number || github.event.issue.number || inputs.pr }}
+    (github.event_name == 'pull_request_review_comment' || !contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR", "CONTRIBUTOR"]'), github.event.comment.author_association)) &&
+    github.run_id || github.event_name == 'pull_request_review_comment' &&
+    github.event.pull_request.head.repo.full_name != github.repository && github.run_id || github.event.pull_request.number || github.event.issue.number || inputs.pr }}
 
 jobs:
   evaluate:
@@ -54,9 +54,9 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" > "$RUNNER_TEMP/pr.json"
           sha=$(jq -er .head.sha "$RUNNER_TEMP/pr.json")
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
-          # 前の結果が合格の時と、まだ印が無い時だけ「待ち」にする（ほかの印は、もうマージを止めている）
+          # 前の結果が合格の時だけ「待ち」にする（ほかの印は、もうマージを止めている。印が無い時も、必須なら止まる）
           now=$(gh api "repos/$GITHUB_REPOSITORY/commits/$sha/status" --jq '[.statuses[] | select(.context == "review-checks") | .state][0] // "none"')
-          if [ "$now" = success ] || [ "$now" = none ]; then
+          if [ "$now" = success ]; then
             gh api "repos/$GITHUB_REPOSITORY/statuses/$sha" -f context=review-checks -f state=pending -f target_url="$RUN_URL" -f description="調べているところ" --silent
           fi
       - uses: actions/checkout@v4

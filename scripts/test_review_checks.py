@@ -7,8 +7,12 @@ import contextlib
 import importlib.util
 import io
 import json
+import os
 import re
+import subprocess
+import sys
 import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 
@@ -388,15 +392,96 @@ class Output(unittest.TestCase):
 
 
 class Copies(unittest.TestCase):
-    def test_ignored_comments_do_not_cancel_waiting_runs(self):
-        """何もしない実行が同じ組に入ると、待っている実行を取り消す。動かす人の区分は、2か所で同じにする。"""
-        text = (ROOT / ".github/workflows/review-checks.yml").read_text(encoding="utf-8")
-        group, condition = text.split("jobs:\n")
-        people = re.findall(r"contains\(fromJSON\('(\[.*?\])'\)", text)
-        self.assertEqual((len(people), len(set(people))), (2, 1))
-        self.assertIn("!contains(", group)
-        self.assertIn("github.run_id ||", group)
-        self.assertIn("comment.user.login == 'coderabbitai[bot]'", condition)
+    WORKFLOW = (ROOT / ".github/workflows/review-checks.yml").read_text(encoding="utf-8")
+
+    def evaluate(self, expression, github, number=None):
+        """GitHub の式を Python の式に直して計算する（この2つの式で使っている書き方だけ）。"""
+        def look(path):
+            value = {"github": github, "inputs": {"pr": number}}
+            for key in path.split("."):
+                value = value.get(key) if isinstance(value, dict) else None
+            return value
+        code = re.sub(r"('[^']*')|\b((?:github|inputs)[.\w]+)", lambda m: m[1] or f"look('{m[2]}')", " ".join(expression.split()))
+        code = re.sub(r"!(?!=)", " not ", code.replace("&&", " and ").replace("||", " or "))
+        return eval(code, {"look": look, "contains": lambda a, b: b in a, "fromJSON": json.loads})
+
+    def test_who_starts_the_check(self):
+        """動かすイベントと、動かさないイベント。何もしない実行が同じ組に入ると、待っている実行を取り消す。"""
+        group = re.search(r"review-checks-\$\{\{(.*?)\}\}", self.WORKFLOW, re.S)[1]
+        condition = re.search(r"\n    if: >-\n(.*?)\n    runs-on:", self.WORKFLOW, re.S)[1]
+        mine, fork = ({"number": 7, "state": "open", "head": {"repo": repo}} for repo in ({"full_name": "o/r"}, None))
+        bot, other = "coderabbitai[bot]", "someone"
+        for name, event, starts in (
+            ("pull_request_target", {"pull_request": mine}, True),
+            ("pull_request_target", {"pull_request": fork}, True),
+            ("workflow_dispatch", {}, True),
+            ("issue_comment", (bot, "NONE", "open"), True),
+            ("issue_comment", (other, "OWNER", "open"), True),
+            ("issue_comment", (other, "NONE", "open"), False),
+            ("pull_request_review_comment", {"pull_request": mine, "comment": {"user": {"login": bot}, "author_association": "NONE"}}, True),
+            ("pull_request_review_comment", {"pull_request": mine, "comment": {"user": {"login": other}, "author_association": "OWNER"}}, False),
+            ("pull_request_review_comment", {"pull_request": fork, "comment": {"user": {"login": bot}, "author_association": "NONE"}}, False),
+        ):
+            if isinstance(event, tuple):
+                event = {"issue": {"number": 7, "state": event[2], "pull_request": {"url": "x"}},
+                         "comment": {"user": {"login": event[0]}, "author_association": event[1]}}
+            github = {"event_name": name, "repository": "o/r", "run_id": 999, "event": event}
+            with self.subTest(name=name, event=event):
+                self.assertEqual(bool(self.evaluate(condition, github, 7)), starts)
+                self.assertEqual(self.evaluate(group, github, 7), 7 if starts else 999)
+        for name in ("pull_request_target", "issue_comment", "pull_request_review_comment", "workflow_dispatch"):
+            self.assertIn(f"\n  {name}:", self.WORKFLOW)
+
+    def run_step(self, name, files, outcome="success", workspace=ROOT):
+        """ワークフローの1つの手順を、にせの gh と検査で動かし、付いた印の順番を返す。"""
+        script = re.search(rf"- name: {name}\n.*?        run: \|\n((?:          [^\n]*\n)+)", self.WORKFLOW, re.S)[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            where = Path(tmp)
+            (where / "answers.json").write_text(json.dumps(files), encoding="utf-8")
+            for command, body in (
+                ("gh", """import json, os, pathlib, subprocess, sys
+here, args = pathlib.Path(os.environ["RUNNER_TEMP"]), sys.argv[1:]
+if any(a.startswith("state=") for a in args):
+    open(here / "marks", "a").write(next(a for a in args if a.startswith("state="))[6:] + "\\n")
+    sys.exit()
+answer = next((v for k, v in json.loads((here / "answers.json").read_text()).items() if any(k in a for a in args)), [])
+query = args[args.index("--jq") + 1] if "--jq" in args else "."
+subprocess.run(["jq", "-r", query], input=json.dumps(answer), text=True, check=True)
+"""),
+                ("python3", f"""import json, pathlib
+pathlib.Path("report.md").write_text("")
+pathlib.Path("status.json").write_text(json.dumps({{"state": "{outcome}", "description": "x"}}))
+"""),
+            ):
+                (where / command).write_text(f"#!{sys.executable}\n{body}", encoding="utf-8")
+                (where / command).chmod(0o755)
+            env = {**os.environ, "PATH": f"{tmp}:{os.environ['PATH']}", "RUNNER_TEMP": tmp, "GITHUB_WORKSPACE": str(workspace),
+                   "GITHUB_REPOSITORY": "o/r", "GITHUB_REPOSITORY_OWNER": "o", "GITHUB_OUTPUT": f"{tmp}/output", "GITHUB_STEP_SUMMARY": f"{tmp}/summary",
+                   "PR": "7", "SHA": HEAD, "ASKED": "false", "QUERY": "", "RUN_URL": "u"}
+            done = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", textwrap.dedent(script)], env=env, capture_output=True, text=True, cwd=tmp)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            marks = where / "marks"
+            return marks.read_text().split() if marks.exists() else []
+
+    def test_mark_while_checking(self):
+        """合格だけを「待ち」に変える。印が無い時は付けない（main に検査が無いと、消えずに残る）。"""
+        for state, marks in (("success", ["pending"]), ("failure", []), (None, [])):
+            statuses = [{"context": "review-checks", "state": state}] if state else []
+            files = {"/status": {"statuses": statuses}, "/pulls/7": {"head": {"sha": HEAD}}}
+            self.assertEqual(self.run_step("先頭のコミットを調べ、調べ終わるまで止めておく", files), marks, state)
+
+    def test_mark_after_checking(self):
+        checks = {"check-runs": {"check_runs": []}}
+        same, others = ([{"number": n, "head": {"sha": sha}} for n, sha in pulls] for pulls in (((7, HEAD), (8, HEAD)), ((7, HEAD), (8, OLD))))
+        for outcome, pulls, workspace, marks in (
+            ("success", others, ROOT, ["success"]),
+            ("success", same, ROOT, ["success", "failure"]),
+            ("failure", same, ROOT, ["failure"]),
+            ("success", others, ROOT / "no-such-place", []),
+        ):
+            files = {**checks, "/pulls?state=open": pulls}
+            with self.subTest(outcome=outcome, marks=marks):
+                self.assertEqual(self.run_step("指摘・印・記録を集めて調べる", files, outcome, workspace), marks)
 
     def test_workflow_is_the_template(self):
         """このリポジトリのワークフローは、配るひな形と、先頭の説明と検査の置き場所だけが違う。"""
