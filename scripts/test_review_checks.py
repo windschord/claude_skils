@@ -23,12 +23,15 @@ OLD = "b" * 40
 LIMIT = {"status": "completed", "conclusion": "neutral", "app": {"slug": "coderabbitai"}, "output": {"title": "Review rate limited"}}
 
 
-def pull(draft=False, author="someone"):
-    return {"head": {"sha": HEAD}, "draft": draft, "user": {"login": author}}
+HOME = "https://app.coderabbit.ai/change-stack/a/b/pull/1/commits/c/runs/d/overview"
 
 
-def comment(body, login="someone", association="OWNER", kind="User"):
-    return {"user": {"login": login, "type": kind}, "author_association": association, "body": body}
+def pull(draft=False, author="someone", number=1):
+    return {"head": {"sha": HEAD}, "draft": draft, "user": {"login": author}, "number": number, "base": {"repo": {"full_name": "a/b"}}}
+
+
+def comment(body, login="someone", kind="User"):
+    return {"user": {"login": login, "type": kind}, "body": body}
 
 
 def summary(merge="Minimal", covered=HEAD, extra="", text="問題は残っていません。"):
@@ -42,7 +45,7 @@ def summary(merge="Minimal", covered=HEAD, extra="", text="問題は残ってい
 
 [View Merge Risk details in Change Stack](https://app.coderabbit.ai/x)
 <!-- final_review_risk_end -->""" if merge else f'<!-- final_review_risk_coverage:{{"coveredCommitId":"{covered}","kind":"reviewed"}} -->'
-    return comment(f"<!-- This is an auto-generated comment: summarize by coderabbit.ai -->\n{risk}\n{extra}", "coderabbitai[bot]", "NONE", "Bot")
+    return comment(f"<!-- This is an auto-generated comment: summarize by coderabbit.ai -->\n{risk}\n{extra}", "coderabbitai[bot]", "Bot")
 
 
 def review(sections, login="coderabbitai[bot]", layout=True):
@@ -67,14 +70,15 @@ def commit(login, parents=1, committer="web-flow"):
     return {"author": login and {"login": login}, "committer": committer and {"login": committer}, "parents": [{}] * parents}
 
 
-def evaluate(pr=None, reviews=(), comments=(), threads=(), commits=(), checks=()):
-    return rc.evaluate(pr or pull(), list(reviews), list(comments), list(threads), list(commits), list(checks))
+def evaluate(pr=None, reviews=(), comments=(), threads=(), commits=(), checks=(), pulls=(), permissions=None):
+    pr = {"commits": len(commits), **(pr or pull())}
+    return rc.evaluate(pr, list(reviews), list(comments), list(threads), list(commits), list(checks), list(pulls), permissions or {"someone": "write"})
 
 
-def record(report, answer="直した（コミット abc1234）"):
+def record(report, answer="直した（コミット abc1234）", reasons="理由1件: 直した（コミット abc1234）"):
     """報告のひな形を、そのまま埋めたもの。"""
     template = re.search(r"```markdown\n(.*?)```", report, re.S)[1]
-    return template.replace("）: ", f"）: {answer}")
+    return template.replace("）: 理由 件: ", f"）: {reasons}").replace("）: \n", f"）: {answer}\n")
 
 
 class Seen(unittest.TestCase):
@@ -120,6 +124,20 @@ class Seen(unittest.TestCase):
                       [commit("dependabot[bot]", committer="claude")], [own, commit("claude", 2, "claude")], [commit("dependabot[bot]", committer=None)]):
             self.assertEqual(evaluate(bot, commits=added)[0]["state"], "pending")
         self.assertEqual(evaluate(pull(author="claude[bot]"), commits=[own])[0]["state"], "pending")
+
+    def test_automated_pull_with_unlisted_commits_waits(self):
+        """GitHub の API は、コミットを250個までしか返さない。"""
+        own = [commit("dependabot[bot]")]
+        self.assertEqual(evaluate({**pull(author="dependabot[bot]"), "commits": 1}, commits=own)[0]["state"], "success")
+        self.assertEqual(evaluate({**pull(author="dependabot[bot]"), "commits": 2}, commits=own)[0]["state"], "pending")
+
+    def test_same_head_in_another_pull_is_not_success(self):
+        """印はコミットに付くので、先頭が同じプルリクがあると、片方の合格でもう片方まで通る。"""
+        other = pull(number=2)
+        status, report = evaluate(comments=[summary()], pulls=[pull(), other])
+        self.assertEqual(status["state"], "failure")
+        self.assertIn("2番", report)
+        self.assertEqual(evaluate(comments=[summary()], pulls=[pull(), {**other, "head": {"sha": OLD}}])[0]["state"], "success")
 
     def test_reviewing_the_same_commit_again_waits(self):
         running = {**LIMIT, "status": "in_progress", "output": {"title": None}}
@@ -210,15 +228,43 @@ class Record(unittest.TestCase):
         for answer in ("", "確認済み", "対応しました", "OK", "はい、問題ありません"):
             self.assertEqual(self.state(comment(record(self.report, answer))), "failure", answer)
 
+    def test_marks_need_the_reasons_behind_the_link(self):
+        """loupedeck-standalone の102番: 印の理由はリンク先の画面にだけあり、GitHub には出ていなかった。"""
+        for reasons in ("直した（コミット abc1234）", "理由 件: 直した（コミット abc1234）", "理由2件", "理由を読んだ: 問題は残っていない",
+                        "理由3件: 確認済み", "理由3件: OK", "理由0件: なし", "直した。理由1件: 直した（コミット abc1234）"):
+            self.assertEqual(self.state(comment(record(self.report, reasons=reasons))), "failure", reasons)
+        self.assertEqual(self.state(comment(record(self.report, reasons="理由 2 件：1つ目は直した（コミット abc1234）、2つ目は起きない"))), "success")
+        self.assertEqual(self.state(comment(record(self.report, reasons="理由2件:\n  - 1つ目は直した（コミット abc1234）\n  - 2つ目は起きない"))), "success")
+        self.assertIn("形が違う", evaluate(comments=[summary("Moderate"), comment(record(self.report, reasons="直した（コミット abc1234）"))])[1])
+
+    def test_link_to_the_reasons(self):
+        link = f"{HOME}?scope=x&amp;cs_focus="
+        body = summary("Moderate", extra=f'<a href="{link}merge-risk"><a href="{link}security-architecture.e"><img src="https://x/security-risk-v1/4.svg">')
+        report = evaluate(comments=[body])[1]
+        self.assertIn(f"Merge Risk: Moderate。理由の全文 {HOME}?scope=x&cs_focus=merge-risk", report)
+        self.assertIn(f"High。理由の全文 {HOME}?scope=x&cs_focus=security-architecture.e", report)
+        self.assertIn("See details", report)
+        other = summary("Moderate", extra=f'<a href="{HOME.replace("/a/b/", "/x/y/")}?cs_focus=merge-risk">')
+        self.assertIn("リンクなし", evaluate(comments=[other])[1])
+
+    def test_next_run_on_the_same_commit_needs_a_new_answer(self):
+        before, after = (summary("Moderate", extra=f'<a href="{HOME.replace("/runs/d", run)}">') for run in ("/runs/d", "/runs/e"))
+        done = comment(record(evaluate(comments=[before])[1]))
+        self.assertIn("残り0件", evaluate(comments=[before, done])[0]["description"])
+        self.assertIn("残り1件", evaluate(comments=[after, done])[0]["description"])
+
     def test_every_number_needs_an_answer(self):
         lines = record(self.report).splitlines()
         self.assertEqual(self.state(comment("\n".join(lines[:-1]))), "failure")
         self.assertEqual(self.state(comment("\n".join(lines[:-1])), comment(lines[0] + "\n" + lines[-1])), "success")
 
     def test_only_trusted_people_can_record(self):
-        for association in ("NONE", "CONTRIBUTOR", "FIRST_TIME_CONTRIBUTOR"):
-            self.assertEqual(self.state(comment(record(self.report), association=association)), "failure")
-        self.assertEqual(self.state(comment(record(self.report), association="MEMBER", kind="Bot")), "failure")
+        for permission, state in (("admin", "success"), ("write", "success"), ("read", "failure"), ("none", "failure")):
+            done = [summary("Moderate"), comment(record(self.report), "other")]
+            self.assertEqual(evaluate(reviews=[self.review], comments=done, permissions={"other": permission})[0]["state"], state)
+        self.assertEqual(self.state(comment(record(self.report), "unknown")), "failure")
+        self.assertEqual(self.state(comment(record(self.report), kind="Bot")), "failure")
+        self.assertEqual(self.state({"user": None, "body": record(self.report)}), "failure")
 
     def test_heading_is_required_and_code_is_ignored(self):
         text = record(self.report)
@@ -240,7 +286,7 @@ class Record(unittest.TestCase):
 
 class Output(unittest.TestCase):
     def test_no_workflow_command_in_report(self):
-        text = "::error::x ##[error]y `code` | <b>"
+        text = "::error::x :\u200b: ::: ##[error]y `code` | <b>".replace("\u200b", "<i></i>")
         report = evaluate(reviews=[review("#### Architecture Findings\n" + row(text))], comments=[summary("High", text=text)], threads=[thread(False, f"**{text}**")])[1]
         self.assertNotIn("::", report)
         self.assertNotIn("##[", report)
@@ -248,7 +294,8 @@ class Output(unittest.TestCase):
     def run_main(self, pr):
         with tempfile.TemporaryDirectory() as tmp:
             nodes = [{"data": {"repository": {"pullRequest": {"reviewThreads": {"nodes": [thread(False)]}}}}}] * 2
-            data = {"pr": pr, "reviews": [[], [review("#### Architecture Findings\n" + row("設計"))]], "comments": [[summary()]], "threads": nodes, "commits": [[commit("someone")]], "checks": {"check_runs": []}}
+            data = {"pr": pr, "reviews": [[], [review("#### Architecture Findings\n" + row("設計"))]], "comments": [[summary()]], "threads": nodes, "commits": [[commit("someone")]],
+                    "checks": {"check_runs": []}, "pulls": [[pull()], []], "permissions": {}}
             args = []
             for name, value in data.items():
                 Path(tmp, name).write_text(json.dumps(value), encoding="utf-8")
@@ -258,7 +305,7 @@ class Output(unittest.TestCase):
             return code, json.loads(Path(tmp, "status").read_text(encoding="utf-8")) if Path(tmp, "status").exists() else None
 
     def test_pages_are_joined(self):
-        code, status = self.run_main(pull())
+        code, status = self.run_main({**pull(), "commits": 1})
         self.assertEqual((code, status["state"]), (0, "failure"))
         self.assertIn("残り3件", status["description"])
         self.assertLessEqual(len(status["description"]), 140)

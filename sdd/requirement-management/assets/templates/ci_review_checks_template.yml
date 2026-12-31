@@ -23,7 +23,11 @@ concurrency: # 待っている分は最後の1つだけが残る。動いてい�
 
 jobs:
   evaluate:
-    if: github.event_name != 'issue_comment' || (github.event.issue.pull_request && github.event.issue.state == 'open')
+    # 公開リポジトリでは誰でもコメントできる。関わりの無い人のコメントでは動かさない（1つのコミットに付けられる印の数には上限がある）
+    if: >-
+      github.event_name != 'issue_comment' || (github.event.issue.pull_request && github.event.issue.state == 'open' &&
+      (github.event.comment.user.login == 'coderabbitai[bot]' ||
+      contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR", "CONTRIBUTOR"]'), github.event.comment.author_association)))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -43,7 +47,11 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" > "$RUNNER_TEMP/pr.json"
           sha=$(jq -er .head.sha "$RUNNER_TEMP/pr.json")
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
-          gh api "repos/$GITHUB_REPOSITORY/statuses/$sha" -f context=review-checks -f state=pending -f target_url="$RUN_URL" -f description="調べているところ" --silent
+          # 前の結果が合格の時と、まだ印が無い時だけ「待ち」にする（ほかの印は、もうマージを止めている）
+          now=$(gh api "repos/$GITHUB_REPOSITORY/commits/$sha/status" --jq '[.statuses[] | select(.context == "review-checks") | .state][0] // "none"')
+          if [ "$now" = success ] || [ "$now" = none ]; then
+            gh api "repos/$GITHUB_REPOSITORY/statuses/$sha" -f context=review-checks -f state=pending -f target_url="$RUN_URL" -f description="調べているところ" --silent
+          fi
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.repository.default_branch }}
@@ -51,6 +59,7 @@ jobs:
       - name: 指摘・印・記録を集めて調べる
         env:
           SHA: ${{ steps.pr.outputs.sha }}
+          ASKED: ${{ github.event_name == 'issue_comment' && github.event.comment.user.login != 'coderabbitai[bot]' && contains(github.event.comment.body, '@coderabbitai') }}
           QUERY: |
             query($owner: String!, $repo: String!, $pr: Int!, $endCursor: String) {
               repository(owner: $owner, name: $repo) { pullRequest(number: $pr) {
@@ -60,18 +69,28 @@ jobs:
                 } } } }
         run: |
           cd "$RUNNER_TEMP"
+          # 見直しを頼んだコメントの時は、CodeRabbit が動き出すのを待つ（すぐ調べると、前の結果で合格になる）
+          [ "$ASKED" != true ] || sleep 60
           # まとめ欄の最後の書き直しは、CodeRabbit のチェックが終わる数秒前に来る。終わるのを少し待ってから、ほかを集める
-          for _ in 1 2 3 4 5 6 7 8 9; do
+          for left in 9 8 7 6 5 4 3 2 1 0; do
             gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs?check_name=CodeRabbit" > checks.json
             jq -e 'any(.check_runs[]; .status != "completed")' checks.json > /dev/null || break
-            sleep 10
+            [ "$left" = 0 ] || sleep 10
           done
           gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls/$PR/reviews?per_page=100" > reviews.json
           gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/issues/$PR/comments?per_page=100" > comments.json
           gh api graphql --paginate --slurp -f query="$QUERY" -f owner="$GITHUB_REPOSITORY_OWNER" -f repo="${GITHUB_REPOSITORY#*/}" -F pr="$PR" > threads.json
           gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls/$PR/commits?per_page=100" > commits.json
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" > pulls.json
+          # 記録を書いた人が、いまリポジトリに書き込めるか
+          jq -r '[.[][] | select(.user.type == "User" and ((.body // "") | contains("CodeRabbit の確認"))) | .user.login] | unique[]' comments.json > writers.txt
+          : > permissions.txt
+          while read -r login; do
+            gh api "repos/$GITHUB_REPOSITORY/collaborators/$login/permission" --jq '{(.user.login): .permission}' >> permissions.txt
+          done < writers.txt
+          jq -s 'add // {}' permissions.txt > permissions.json
           python3 -I "$GITHUB_WORKSPACE/scripts/review_checks.py" --pr pr.json --reviews reviews.json --comments comments.json \
-            --threads threads.json --commits commits.json --checks checks.json --report report.md --status status.json
+            --threads threads.json --commits commits.json --checks checks.json --pulls pulls.json --permissions permissions.json --report report.md --status status.json
           cat report.md >> "$GITHUB_STEP_SUMMARY"
           gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f context=review-checks -f state="$(jq -er .state status.json)" \
             -f target_url="$RUN_URL" -f description="$(jq -er .description status.json)" --silent

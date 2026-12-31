@@ -128,7 +128,10 @@ gh pr checks {PR番号} --json name,state,conclusion \
      （対応済み判定でalready-addressedになったものを除く）
   3. CIチェックが全て pass
   4. 新規レビューが検出されていない
+  5. review-checks があれば、答えの要る指摘と印のすべてに答えた
 ```
+
+5 の答えは、3 の合否を見る前に書く（書き方は SKILL.md の Step 6）。
 
 ### 判定フローチャート
 
@@ -154,6 +157,10 @@ gh pr checks {PR番号} --json name,state,conclusion \
   │     ├── 未解決スレッド = 0?
   │     │     ├── NO → ループ N+1 へ（maxLoops未到達なら）
   │     │     └── YES → 次の条件へ
+  │     │
+  │     ├── review-checks の答えが残っている?
+  │     │     ├── YES → 答えを書き、もう一度動くのを待つ（直さない理由が要るものは、レポートに記載 → 終了）
+  │     │     └── NO → 次の条件へ
   │     │
   │     ├── CI全チェック pass?
   │     │     ├── NO → CI失敗をレポートに記載 → 終了
