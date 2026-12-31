@@ -140,13 +140,13 @@ CodeRabbit は、指摘を1か所にまとめて書きません。行の指摘�
 ```
 
 - 数えるのは、リポジトリに書き込める人のコメントだけです。「確認済み」だけの答えは数えません。
-- 番号は指摘の文から作ります。CodeRabbit が見直して文を変えると番号も変わり、答え直しになります。
+- 番号は指摘の文から作ります。危険度の印は、印が付いた時のコミットも混ぜるので、CodeRabbit が見直すたびに答え直しになります。
 - 本文が知らない形のときは、見落としにせず、本文の全体を1件として答えを求めます。まとめ欄の印を読めないときは落とします。
 - 下書きの間は、赤い印ではなく「待ち」にします。
-- Dependabot など自動のプルリクは、CodeRabbit が見るのを待ちません（CodeRabbit は bot のプルリクを見ないため）。指摘があれば、ほかと同じく確かめます。
+- Dependabot など自動のプルリクは、CodeRabbit が見るのを待ちません（CodeRabbit は bot のプルリクを見ないため）。人や AI がコミットを足すと、ほかと同じく待ちます（`main` を取り込むマージは除く）。指摘があれば、いつでも確かめます。
 - 上限で見ていないときに、記録だけで通す方法はありません。枠が空いてから `@coderabbitai review` とコメントして、見てもらいます。
 
-**動く条件:** プルリクを作ったとき、コミットを足したとき、プルリクにコメントが付いたとき（CodeRabbit がまとめ欄を書き直したときも含む）です。スレッドを解決済みにしただけでは動かないので、記録のコメントを最後に書くか、Actions の画面から手で動かします。
+**動く条件:** プルリクを作ったとき、コミットを足したとき、プルリクにコメントが付いたとき（CodeRabbit がまとめ欄を書き直したときも含む）です。スレッドを解決済みにした、解決済みを取り消した、人が行の指摘を足した、のどれかだけでは動きません。記録のコメントを最後に書くか、Actions の画面から番号を入れて手で動かします。合格の後に付いたスレッドも止めるため、「会話の未解決コメントが残っているPRはマージ不可」のブランチ保護（`branch_release_ja.md`）と組で使います。
 
 **機械では見ないもの:** 答えや返信が正しいか。レビューで確かめます。
 
@@ -158,7 +158,7 @@ CodeRabbit は、指摘を1か所にまとめて書きません。行の指摘�
    CodeRabbit を使うリポジトリでは、`scripts/review_checks.py` も `scripts/` にコピーし、`ci_review_checks_template.yml` を `.github/workflows/review-checks.yml` に置く。`main` に入っているものだけが動くので、入れたプルリク自身では動かない。
 3. `assets/templates/issue_*_ja.yml` を `.github/ISSUE_TEMPLATE/` に置く。
 4. （任意）release-please でリリースを管理するなら、`assets/templates/release_template.yml` を `.github/workflows/release-please.yml` に置き、`release_please_*.json` を置く（手順は `branch_release_ja.md`）。リリース用PRは `GITHUB_TOKEN` で作られ、CIは承認待ちになり自動では動かないので、マージ前に人がリリース用PRの「Approve workflows to run」を押すか `main` を取り込み、CIを動かす（`branch_release_ja.md` の手順3）。置かないときは、`human-review-gate` を必須チェックにしない。その場合、確認記録の期限切れ・要再確認をCIで判定するのは、品質ゲートの `human-review-nightly`（夜間と `main` への push で実行。確認待ちの「未確認」では落とさず、期限切れ・要再確認など確認済みの記録が後から悪くなったものだけで落とす。必須チェックにはしない）だけになる。未確認のまま使い続けないよう、確認待ちはPRの確認項目で追う。
-5. CI基盤はGitHub Actionsのみを対象とする。ブランチ保護で `stage1`〜`stage4` と `release-freeze`・`pr-checks`、残した場合だけ `stage5-formal` を必須チェックにする（消したジョブを登録すると、報告されないチェックを待ち続けて全PRがマージできなくなる。`human-review-nightly` は必須にしない。手順は `branch_release_ja.md`）。必須チェックにしないと、ゲートが落ちてもマージできてしまう。
+5. CI基盤はGitHub Actionsのみを対象とする。ブランチ保護で `stage1`〜`stage4` と `release-freeze`・`pr-checks`、置いた場合だけ `review-checks`、残した場合だけ `stage5-formal` を必須チェックにする（消したジョブを登録すると、報告されないチェックを待ち続けて全PRがマージできなくなる。`human-review-nightly` は必須にしない。手順は `branch_release_ja.md`）。必須チェックにしないと、ゲートが落ちてもマージできてしまう。
 6. `scripts/reqctl.py` はスキルからコピーして使うため、スキルを更新したら `python3 scripts/reqctl.py version` とスキル側の版（SKILL.md の `metadata.version`）を比べ、違えば差し替える。`version` サブコマンドが無い旧版（1.0.0）から差し替えるときは、同じPRで次も行う（行わないと差し替えた直後から全PRが落ちる）。
    - 有効な要求の `kind: manual` に `method`（`device` / `manual`）を書く（1.1.0 から未記入は `E-METHOD`）。
    - 置いてある req-lint（`ci_req_lint_template.yml`）の `validate` から `--strict` を外すか、品質ゲート（手順1）に置き換える（`method` を書いた手動確認は、確認するまで `W-UNCONFIRMED` の警告が出るため）。

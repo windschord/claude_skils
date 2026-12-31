@@ -312,7 +312,7 @@ sdd-documentation（オーケストレーター）
 5. **最後の確認の後に動きが変わったら:** Opus で差分を見る。設計やデータの扱いまで変わった時は、Fable をもう1回通すかを持ち主に聞く。文だけの直しや、この変更が使う所に触れていない main の取り込みは、CI が通ればよい。
 
 - **CodeRabbit の確認:** マージを頼む前に、次の3つを全部済ませる。残っている間と、最新のコミットを CodeRabbit が見ていない間（無料枠の上限など）は、マージせずに持ち主へ知らせる。
-  - **見る場所:** 行の指摘、レビュー本文だけにある指摘（Architecture Findings、Outside diff、Nitpick、Additional comments）、まとめ欄（Merge Risk と Security / Architecture risk の印とその理由、落ちた Pre-merge checks）、最新のコミットを見たか。まとめ欄はマージすると書き換わるので、マージの前に見る。
+  - **見る場所:** 行の指摘、レビュー本文だけにある指摘（Architecture Findings、Outside diff、Nitpick、Additional comments）、まとめ欄（Merge Risk と Security / Architecture risk の印とその理由、落ちた Pre-merge checks）、最新のコミットを見たか（Dependabot など、人や AI がコミットを足していない自動のプルリクは、CodeRabbit が見ないので待たない）。まとめ欄はマージすると書き換わるので、マージの前に見る。
   - **残す記録:** 行の指摘は、直すか理由を返信してから解決済みにする。ほかの場所の指摘と印は、プルリクのコメント「## CodeRabbit の確認」に、番号ごとに、直したコミットか直さない理由を書く。番号とひな形は、CI（`review-checks`）の印の「Details」から開いた記録にある。
   - **直していない弱点:** 記録には書かず、「持ち主に直接伝えた」とだけ書く。
 - **呼び方:** `subagent_type` は名前が `:reviewer` で終わる役（`ai-code-review:reviewer` など）、`model` は `opus`、最後の確認だけ `fable`。一覧に無ければ、依頼文に「読むだけ」と書いて別の役に頼む。`fable` が使えない時は、Opus で済ませたことにせず、最後の確認が残っていると持ち主に知らせる。
