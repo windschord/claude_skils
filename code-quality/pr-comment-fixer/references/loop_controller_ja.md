@@ -117,7 +117,7 @@ gh api --paginate 'repos/{owner}/{repo}/commits/{先頭のコミット}/status?p
 
 - `state: "success"` → pass
 - `state: "pending"`、または何も出ない → 未完了（待機継続）。`review-checks` を入れるプルリク自身には付かないので、待たない
-- コマンドが失敗した → 印が無いことにせず、もう一度調べる
+- コマンドの失敗 → 印なしとは扱わず、もう一度調べる
 - `state: "failure"` または `state: "error"` → fail（`target_url` を開くと、残っている指摘が読める）
 
 ### 待機のタイムアウト
