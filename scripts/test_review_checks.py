@@ -21,6 +21,7 @@ spec.loader.exec_module(rc)
 HEAD = "a" * 40
 OLD = "b" * 40
 LIMIT = {"status": "completed", "conclusion": "neutral", "app": {"slug": "coderabbitai"}, "output": {"title": "Review rate limited"}}
+DONE = {**LIMIT, "output": {"title": "Review completed"}}
 
 
 HOME = "https://app.coderabbit.ai/change-stack/a/b/pull/1/commits/c/runs/d/overview"
@@ -38,7 +39,7 @@ SECURE = '\n<img src="https://x/security-risk-v1/1.svg">'
 
 
 def summary(merge="Minimal", covered=HEAD, extra="", text="問題は残っていません。", security=SECURE):
-    extra += "" if "security-risk-v1" in extra or "rchitecture risk:" in extra else security
+    extra += "" if "security-risk-v" in extra or "rchitecture risk:" in extra else security
     risk = f"""<!-- final_review_risk_start -->
 <!-- final_review_risk_label
 **Merge Risk:** **{merge}** · up to `{covered}`
@@ -53,7 +54,7 @@ def summary(merge="Minimal", covered=HEAD, extra="", text="問題は残ってい
 
 
 def review(sections, login="coderabbitai[bot]", layout=True):
-    body = (rc.LAYOUT if layout else "") + "\n\n## Review comments\n\n" + sections
+    body = (rc.LAYOUT if layout else "") + "\n\n## Review comments\n\n#### Actionable comments posted: [2](<https://example.com>)\n\n" + sections
     return {"id": 7, "html_url": "https://example.com/r7", "user": {"login": login}, "body": body}
 
 
@@ -76,7 +77,7 @@ def commit(login, parents=1, committer="web-flow"):
     return {"author": login and {"login": login}, "committer": committer and {"login": committer}, "parents": [{}] * parents}
 
 
-def evaluate(pr=None, reviews=(), comments=(), threads=(), commits=(), checks=(), pulls=(), permissions=None):
+def evaluate(pr=None, reviews=(), comments=(), threads=(), commits=(), checks=(DONE,), pulls=(), permissions=None):
     pr = {"commits": len(commits), **(pr or pull())}
     return rc.evaluate(pr, list(reviews), list(comments), list(threads), list(commits), list(checks), list(pulls), permissions or {"someone": "write"})
 
@@ -107,6 +108,12 @@ class Seen(unittest.TestCase):
         for comments, checks in (([], []), ([summary(covered=OLD)], [running]), ([], [{**LIMIT, "app": {"slug": "other"}}])):
             self.assertEqual(evaluate(comments=comments, checks=checks)[0]["state"], "pending")
 
+    def test_no_check_from_the_bot_is_not_success(self):
+        """進み具合をチェックに出さない設定では、同じコミットを見直している途中かどうかが分からない。"""
+        status, report = evaluate(comments=[summary()], checks=[])
+        self.assertEqual(status["state"], "failure")
+        self.assertIn("review_progress", report)
+
     def test_coverage_must_be_a_review_of_the_head(self):
         skipped = summary()
         skipped["body"] = skipped["body"].replace('"reviewed"', '"skipped"')
@@ -119,26 +126,26 @@ class Seen(unittest.TestCase):
 
     def test_somebody_else_cannot_pose_as_the_bot(self):
         fake = {**summary(), "user": {"login": "coderabbitai", "type": "User"}}
-        self.assertEqual(evaluate(comments=[fake])[0]["state"], "pending")
+        self.assertEqual(evaluate(comments=[fake], checks=[])[0]["state"], "pending")
 
     def test_automated_pull_does_not_wait_but_findings_count(self):
         bot, own, merge = pull(author="dependabot[bot]"), commit("dependabot[bot]"), commit("someone", 2)
-        self.assertEqual(evaluate(bot, commits=[own])[0]["state"], "success")
+        self.assertEqual(evaluate(bot, commits=[own], checks=[])[0]["state"], "success")
         # 人のマージは、GitHub の画面で競合を直して新しい内容を書いたものかもしれない
-        self.assertEqual(evaluate(bot, commits=[own, merge])[0]["state"], "pending")
+        self.assertEqual(evaluate(bot, commits=[own, merge], checks=[])[0]["state"], "pending")
         self.assertEqual(evaluate(bot, commits=[own, commit("dependabot[bot]", 2)])[0]["state"], "success")
         self.assertEqual(evaluate(bot, commits=[own], threads=[thread(False)])[0]["state"], "failure")
         # oci-cache の55番と同じ形: 自動のプルリクに、AI がコードを足した
         for added in ([own, commit("claude")], [own, commit(None)], [],
                       [commit("dependabot[bot]", committer="claude")], [own, commit("claude", 2, "claude")], [commit("dependabot[bot]", committer=None)]):
-            self.assertEqual(evaluate(bot, commits=added)[0]["state"], "pending")
-        self.assertEqual(evaluate(pull(author="claude[bot]"), commits=[own])[0]["state"], "pending")
+            self.assertEqual(evaluate(bot, commits=added, checks=[])[0]["state"], "pending")
+        self.assertEqual(evaluate(pull(author="claude[bot]"), commits=[own], checks=[])[0]["state"], "pending")
 
     def test_automated_pull_with_unlisted_commits_waits(self):
         """GitHub の API は、コミットを250個までしか返さない。"""
         own = [commit("dependabot[bot]")]
         self.assertEqual(evaluate({**pull(author="dependabot[bot]"), "commits": 1}, commits=own)[0]["state"], "success")
-        self.assertEqual(evaluate({**pull(author="dependabot[bot]"), "commits": 2}, commits=own)[0]["state"], "pending")
+        self.assertEqual(evaluate({**pull(author="dependabot[bot]"), "commits": 2}, commits=own, checks=[])[0]["state"], "pending")
 
     def test_same_head_in_another_pull_is_not_success(self):
         """印はコミットに付くので、先頭が同じプルリクがあると、片方の合格でもう片方まで通る。"""
@@ -199,13 +206,13 @@ class Findings(unittest.TestCase):
     def test_marks_in_summary(self):
         self.assertEqual(self.left(comments=[summary("🔵 Low")])[0], 1)
         # loupedeck-standalone の102番と同じ形: 画像の名前にしか印が無い
-        count, report = self.left(comments=[summary("Moderate", extra='<img src="https://x/security-risk-v1/4.svg">', text="実機で確認してからマージするのが安全です。")])
+        count, report = self.left(comments=[summary("Moderate", extra='<img src="https://x/security-risk-v2/4.svg">', text="実機で確認してからマージするのが安全です。")])
         self.assertEqual(count, 2)
         self.assertIn("実機で確認してから", report)
         self.assertIn("risk: High", report)
         self.assertEqual(self.left(comments=[summary(extra='<img src="https://x/security-risk-v1/1.svg">')])[0], 0)
-        self.assertEqual(self.left(comments=[summary(extra='<img src="https://x/security-risk-v1/9.svg">')])[0], 1)
-        for name, count in (("merge-pair-v1/3", 1), ("badges-v1/risk-v1/3", 1), ("risk-v1/1", 0)):
+        self.assertEqual(self.left(comments=[summary(extra='<img src="https://x/security-risk-v2/9.svg">')])[0], 1)
+        for name, count in (("merge-pair-v1/3", 1), ("badges-v1/risk-v1/3", 1), ("badges-v1/risk-v2/3", 1), ("risk-v1/1", 0)):
             self.assertEqual(self.left(comments=[summary(merge=None, extra=f'<img src="https://x/{name}.svg">')])[0], count, name)
         reason = "**Architecture risk:** **Low** · up to `x`\n<!-- architecture_review_start -->設計の心配の文<!-- architecture_review_end -->"
         self.assertIn("設計の心配の文", self.left(comments=[summary(extra=reason)])[1])

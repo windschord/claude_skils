@@ -54,9 +54,9 @@ ANY_GROUP = re.compile(r'<summary>(?:(?!</summary>).)*alt="([^"]+)"(?:(?!</summa
 GROUP = re.compile(r'<summary>(?:(?!</summary>).)*alt="(Additional comments|Nitpick|Outside diff)"(?:(?!</summary>).)*?·\s*(\d+)\s*</summary>', re.S)
 COVERAGE = re.compile(r"<!-- final_review_risk_coverage:(\{.*?\}) -->")
 MERGE_RISK = re.compile(r"\*\*Merge Risk:\*\*\s*\*\*([^*\n]+)\*\*")
-MERGE_BADGE = re.compile(r"(?<![\w-])(?:merge-pair|merge-risk|risk)-v1/(\d)")
+MERGE_BADGE = re.compile(r"(?<![\w-])(?:merge-pair|merge-risk|risk)-v\d+/(\d)")
 SECURITY_RISK = re.compile(r"\*\*(?:Security architecture|Architecture) risk:\*\*\s*\*\*([^*\n]+)\*\*")
-SECURITY_BADGE = re.compile(r"security-risk-v1/(\d)")
+SECURITY_BADGE = re.compile(r"security-risk-v\d+/(\d)")
 FINDING = re.compile(r"^- \*\*(\w+) · [^*\n]*\*\*(.*)$", re.M)
 PREMERGE = re.compile(r"^\|\s*!\[(?!Passed\])(\w+)\]\([^)]*\)(?:&nbsp;)?\s*([^|]*?)\s*\|(.*)\|\s*$", re.M)
 LINK = re.compile(r"https://app\.coderabbit\.ai/change-stack/[\w./-]+(?:\?[\w.=&;%-]*)?")
@@ -118,7 +118,7 @@ def body_items(review: dict) -> dict[str, str]:
         begin = max(start, head[-1].end() if head else 0)
         found[marker[1][:8]] = f"レビュー本文・{head[-1][1] if head else '不明'}: {plain(body[begin:marker.start()])}"
         start = marker.end()
-    known = (LAYOUT in body and set(re.findall(r"^#### +(.+?)\s*$", body, re.M)) <= SECTIONS
+    known = (LAYOUT in body and set(re.findall(r"^#### +(?!Actionable comments posted: )(.+?)\s*$", body, re.M)) <= SECTIONS
              and set(ANY_GROUP.findall(body)) <= GROUPS
              and sum(int(g[2]) for g in groups) == len(markers)
              and (rows or "#### Architecture Findings" not in body))
@@ -301,7 +301,8 @@ def evaluate(pr: dict, reviews: list[dict], comments: list[dict], threads: list[
     remaining = len(open_threads) + len(left)
     counts = f"見つかった{total}件、対応{total - remaining}件、残り{remaining}件"
     running = any(c["status"] != "completed" for c in checks)
-    seen = covered_commit(summary) == head and not running  # 同じコミットを見直している間は、前の結果で通さない
+    covered = covered_commit(summary) == head
+    seen = covered and bool(checks) and not running  # 同じコミットを見直している間は、前の結果で通さない
     # CodeRabbit は bot のプルリクを見ないので待たない。指摘があれば、ほかと同じく確かめる
     exempt = automated(pr, commits) and not running
     steps: list[str] = []
@@ -310,6 +311,9 @@ def evaluate(pr: dict, reviews: list[dict], comments: list[dict], threads: list[
         steps.append("まとめ欄を開いて自分で読み、review_checks.py の読み方を直す")
     elif seen or exempt:
         state, why = ("success", "") if not remaining else ("failure", "")
+    elif covered and not checks:
+        state, why = "failure", "CodeRabbit のチェックが無く、見直しの途中かどうか分からない"
+        steps.append("CodeRabbit の設定（`reviews.review_progress`）で、進み具合をチェックに出すようにしてから、プルリクに「@coderabbitai review」とコメントする")
     else:
         state, why, step = unseen_reason(summary, checks)
         steps.append(step)

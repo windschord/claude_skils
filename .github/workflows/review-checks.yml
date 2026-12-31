@@ -6,6 +6,8 @@ on:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
   issue_comment: # CodeRabbit がまとめ欄を書き直したとき、確認の記録を書いたとき
     types: [created, edited, deleted]
+  pull_request_review_comment: # 行の指摘に CodeRabbit が返事をしたとき（合格の後に「直っていない」と返すことがある）
+    types: [created, edited]
   workflow_dispatch: # スレッドを解決済みにしただけでは何も起きないので、手でも動かせるようにする
     inputs:
       pr:
@@ -17,15 +19,20 @@ permissions: {}
 concurrency: # 待っている分は最後の1つだけが残る。動いている分は止めない（途中で止めると、古い印が残る）
   # 関わりの無い人のコメントは別の組にする（同じ組だと、何もしない実行が、待っている実行を取り消す）
   group: >-
-    review-checks-${{ github.event_name == 'issue_comment' && github.event.comment.user.login != 'coderabbitai[bot]' &&
-    !contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR", "CONTRIBUTOR"]'), github.event.comment.author_association) &&
+    review-checks-${{ github.event.comment && github.event.comment.user.login != 'coderabbitai[bot]' &&
+    (github.event_name == 'pull_request_review_comment' ||
+    !contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR", "CONTRIBUTOR"]'), github.event.comment.author_association)) &&
     github.run_id || github.event.pull_request.number || github.event.issue.number || inputs.pr }}
 
 jobs:
   evaluate:
+    # 行の指摘への返事は CodeRabbit のものだけで動かす。フォークからのプルリクでは印を付けられないので動かさない
     # 公開リポジトリでは誰でもコメントできる。関わりの無い人のコメントでは動かさない（1つのコミットに付けられる印の数には上限がある）
     if: >-
-      github.event_name != 'issue_comment' || (github.event.issue.pull_request && github.event.issue.state == 'open' &&
+      (github.event_name == 'pull_request_target' || github.event_name == 'workflow_dispatch') ||
+      (github.event_name == 'pull_request_review_comment' && github.event.comment.user.login == 'coderabbitai[bot]' &&
+      github.event.pull_request.state == 'open' && github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event_name == 'issue_comment' && github.event.issue.pull_request && github.event.issue.state == 'open' &&
       (github.event.comment.user.login == 'coderabbitai[bot]' ||
       contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR", "CONTRIBUTOR"]'), github.event.comment.author_association)))
     runs-on: ubuntu-latest
@@ -68,6 +75,8 @@ jobs:
                   nodes { isResolved path comments(first: 1) { nodes { author { login } body url lastEditedAt } } last: comments(last: 1) { nodes { author { login } url createdAt } } }
                 } } } }
         run: |
+          # pull_request_review_comment だけは、main に入る前のプルリクでも動く
+          [ -f "$GITHUB_WORKSPACE/sdd/requirement-management/scripts/review_checks.py" ] || { echo "::notice::main に検査がまだ無い"; exit 0; }
           cd "$RUNNER_TEMP"
           # 見直しを頼んだコメントの時は、CodeRabbit が動き出すのを待つ（すぐ調べると、前の結果で合格になる）
           [ "$ASKED" != true ] || sleep 60
@@ -94,6 +103,11 @@ jobs:
           cat report.md >> "$GITHUB_STEP_SUMMARY"
           gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f context=review-checks -f state="$(jq -er .state status.json)" \
             -f target_url="$RUN_URL" -f description="$(jq -er .description status.json)" --silent
+          # 調べている間に、同じコミットのプルリクが開かれていれば取り消す
+          [ "$(jq -r .state status.json)" = success ] || exit 0
+          twins=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" --jq ".[] | select(.head.sha == \"$SHA\" and .number != $PR) | .number")
+          [ -z "$twins" ] || gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f context=review-checks -f state=failure \
+            -f target_url="$RUN_URL" -f description="先頭のコミットが同じプルリクがほかにもある。片方を閉じて、もう一度動かす" --silent
       - name: 調べられなかったときは、止めたままにする
         if: failure() && steps.pr.outputs.sha
         env:

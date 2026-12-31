@@ -155,7 +155,7 @@ CodeRabbit は、指摘を1か所にまとめて書きません。行の指摘�
 - 同じコミットを先頭に持つプルリクがほかにも開いていると、どちらも合格にしません。印はコミットに付くので、片方の合格でもう片方まで通るためです。片方を閉じて、手で動かします。
 - 上限で見ていないときに、記録だけで通す方法はありません。枠が空いてから `@coderabbitai review` とコメントして、見てもらいます。
 
-**動く条件:** プルリクを作ったとき、コミットを足したとき、プルリクにコメントが付いたとき（CodeRabbit がまとめ欄を書き直したときも含む）です。リポジトリに関わりの無い人のコメントでは動きません。組織への所属を非公開にしている人のコメントでも動かないことがあるので、そのときは手で動かします。スレッドを解決済みにした、解決済みを取り消した、行の指摘やその返事が付いた、のどれかだけでは動きません。CodeRabbit の返事は、返信の1分ほど後に来ることが多く、30分かかることもあります。返事を読んでから記録を書きます。記録のコメントを最後に書くか、Actions の画面から番号を入れて手で動かします。合格の後に付いたスレッドも止めるため、「会話の未解決コメントが残っているPRはマージ不可」のブランチ保護（`branch_release_ja.md`）と組で使います。CodeRabbit が見ている間は「待ち」になり、見終わるのを最大90秒待ってから調べます。見直しを頼むコメントを書いたときは、CodeRabbit が動き出すまで1分待ってから調べます。
+**動く条件:** プルリクを作ったとき、コミットを足したとき、プルリクにコメントが付いたとき（CodeRabbit がまとめ欄を書き直したときも含む）、行の指摘に CodeRabbit が返事をしたときです。リポジトリに関わりの無い人のコメントでは動きません。組織への所属を非公開にしている人のコメントでも動かないことがあるので、そのときは手で動かします。スレッドを解決済みにした、解決済みを取り消した、人が行の指摘や返事を書いた、のどれかだけでは動きません。フォークからのプルリクでは、CodeRabbit の返事でも動きません（印を付ける権限が無いため）。CodeRabbit の返事は、返信の1分ほど後に来ることが多く、30分かかることもあります。返事を読んでから記録を書きます。記録のコメントを最後に書くか、Actions の画面から番号を入れて手で動かします。合格の後に付いたスレッドも止めるため、「会話の未解決コメントが残っているPRはマージ不可」のブランチ保護（`branch_release_ja.md`）と組で使います。CodeRabbit が見ている間は「待ち」になり、見終わるのを最大90秒待ってから調べます。見直しを頼むコメントを書いたときは、CodeRabbit が動き出すまで1分待ってから調べます。
 
 **機械では見ないもの:** 答えや返信が正しいか、書いた理由の件数がリンク先と合っているか。CodeRabbit が自分で解決済みにした指摘が、本当に直っているか。どれもレビューで確かめます。
 
@@ -164,7 +164,7 @@ CodeRabbit は、指摘を1か所にまとめて書きません。行の指摘�
 0. 新規リポジトリは `repo_layout_ja.md` の構成にする。既存リポジトリは構成を変えず、`--dir` とCIのパスを読み替え、`trace` の対象を `glossary.yaml` の `policy.trace_src` / `trace_tests` に書く（CIと手元で同じフォルダを検査するため）。既存リポジトリは、あわせて次の「既存リポジトリへの導入」を行う。CUEを使うなら `assets/templates/spec_schema_template.cue` を `spec/schema.cue` に置き、`policy.canonical_files` を `[requirements.yaml]` にする。
 1. `assets/templates/ci_quality_gates_template.yml` を `.github/workflows/quality-gates.yml` に置き、段4・段5のコマンドをプロジェクトのものに差し替える。
 2. `assets/templates/pull_request_template_ja.md` を `.github/PULL_REQUEST_TEMPLATE.md` に置く。続けて作業時チェックを入れる。`work_checks_template_ja.md` の中身を `CLAUDE.md` に足し（無ければ作る）、`scripts/pr_checks.py` を `scripts/` にコピーし、`ci_pr_checks_template.yml` を `.github/workflows/pr-checks.yml` に置く。
-   CodeRabbit を使うリポジトリでは、`scripts/review_checks.py` も同じ場所にコピーし、`ci_review_checks_template.yml` を `.github/workflows/review-checks.yml` に置く。`main` に入っているものだけが動くので、入れたプルリク自身では動かない。
+   CodeRabbit を使うリポジトリでは、`scripts/review_checks.py` も同じ場所にコピーし、`ci_review_checks_template.yml` を `.github/workflows/review-checks.yml` に置く。`main` に入っている検査だけが動くので、入れたプルリク自身では調べない。CodeRabbit の設定 `reviews.review_progress` は、既定（有効）のままにする。
 3. `assets/templates/issue_*_ja.yml` を `.github/ISSUE_TEMPLATE/` に置く。
 4. （任意）release-please でリリースを管理するなら、`assets/templates/release_template.yml` を `.github/workflows/release-please.yml` に置き、`release_please_*.json` を置く（手順は `branch_release_ja.md`）。リリース用PRは `GITHUB_TOKEN` で作られ、CIは承認待ちになり自動では動かないので、マージ前に人がリリース用PRの「Approve workflows to run」を押すか `main` を取り込み、CIを動かす（`branch_release_ja.md` の手順3）。置かないときは、`human-review-gate` を必須チェックにしない。その場合、確認記録の期限切れ・要再確認をCIで判定するのは、品質ゲートの `human-review-nightly`（夜間と `main` への push で実行。確認待ちの「未確認」では落とさず、期限切れ・要再確認など確認済みの記録が後から悪くなったものだけで落とす。必須チェックにはしない）だけになる。未確認のまま使い続けないよう、確認待ちはPRの確認項目で追う。
 5. CI基盤はGitHub Actionsのみを対象とする。ブランチ保護で `stage1`〜`stage4` と `release-freeze`・`pr-checks`、置いた場合だけ `review-checks`、残した場合だけ `stage5-formal` を必須チェックにする（消したジョブを登録すると、報告されないチェックを待ち続けて全PRがマージできなくなる。`human-review-nightly` は必須にしない）。手順は `branch_release_ja.md` にある。必須チェックにしないと、ゲートが落ちてもマージできてしまう。
@@ -180,7 +180,7 @@ CodeRabbit は、指摘を1か所にまとめて書きません。行の指摘�
    - `true` と `1` のように、型だけが違う値を同じ `key` に主張している。
    - `policy` のリストが `null` になっている。`aliases` の要素か `rationale.why` が文字列でない。
    - 自動テストの `ref` がフォルダを指している。
-10. 1.6.0 より前の版から上げるとき、CodeRabbit を使っていれば、手順2の `review-checks` を入れる。`pr_checks.py` も同じ版に差し替える（`AUTOMATED_AUTHORS` に足した名義は残す。`review_checks.py` が中の関数を使うため）。必須チェックに足すのは、マージして、どれかのプルリクで印が1度付いてからにする。足した時点で開いているプルリクには印がまだ無いので、何かコメントを書くと動く。
+10. 1.6.0 より前の版から上げるとき、CodeRabbit を使っていれば、手順2の `review-checks` を入れる。CodeRabbit の設定 `reviews.review_progress` は、既定（有効）のままにする。無効だと、見直しの途中かどうかが分からないので合格にならない。`pr_checks.py` も同じ版に差し替える（`AUTOMATED_AUTHORS` に足した名義は残す。`review_checks.py` が中の関数を使うため）。必須チェックに足すのは、マージして、どれかのプルリクで印が1度付いてからにする。足した時点で開いているプルリクには印がまだ無いので、何かコメントを書くと動く。
 
 ## 既存リポジトリへの導入
 
@@ -203,8 +203,9 @@ release-please を入れるときは、`release-type` を言語に合わせ、�
 - `pr-checks` は `pull_request` で動く。マージキューを使うリポジトリでは `merge_group` でも報告する必要があるが、テンプレートは対応していない。
 - `review-checks` は、CodeRabbit の本文の書き方（見出しと、目に見えない目印）に頼っている。書き方が変わったときは通さない側に倒すが、まったく新しい場所に書かれた指摘には気づけない。
 - `review-checks` は、うっかりの見落としを防ぐための仕組みで、書き込める人がわざと避けることは防がない。
-- 合格したコミットと同じものを先頭にして別のプルリクを開くと、`review-checks` が動き出すまでの数秒は、前の合格がそのプルリクにも効く。同じコミットのプルリクを2つ開かない。
+- 合格したコミットと同じものを先頭にして別のプルリクを開くと、`review-checks` が動き出すまでの数秒は、前の合格がそのプルリクにも効く。調べている途中に開かれたときは、合格を付けた直後に見直して取り消すが、その間の数秒も同じになる。同じコミットのプルリクを2つ開かない。
 - 合格の後に、記録を書いた人の書き込み権限を外しても、`review-checks` は動き直さない。そのときは手で動かす。
+- 合格の後に CodeRabbit が行の指摘へ返事をすると、`review-checks` が動き直すまでの数秒は、前の合格が残る。返信した後は、返事が来て `review-checks` が動き終わってからマージする。
 - 合格の後に CodeRabbit が同じコミットを見直し始めると、`review-checks` が動き直すまでの間（ふつうは数秒から数十秒）は、前の合格が残る。見直しを頼んだら、`review-checks` が「待ち」になったことを見てから次へ進む。
 - GitHub は、1つのコミットに同じ名前の印を1000個までしか付けられない。`review-checks` は1回に1個か2個使う。上限に達すると印が変わらなくなるので、コミットを足す。GitHub に断られたときも、前の印のまま残る。Actions の `review-checks` が失敗していたら、印の色だけを見てマージしない。
 - 確認記録と確認対象の結び付き（`verified_digest`）は、要求文と検証手段の記述が変わったことまでを検出する。記述を変えずに実装だけが変わった場合は検出しないので、実装の変更で実機の挙動が変わるときは、PRの確認項目で確認のやり直しを判断する。
