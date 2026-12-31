@@ -34,7 +34,11 @@ def comment(body, login="someone", kind="User"):
     return {"user": {"login": login, "type": kind}, "body": body}
 
 
-def summary(merge="Minimal", covered=HEAD, extra="", text="問題は残っていません。"):
+SECURE = '\n<img src="https://x/security-risk-v1/1.svg">'
+
+
+def summary(merge="Minimal", covered=HEAD, extra="", text="問題は残っていません。", security=SECURE):
+    extra += "" if "security-risk-v1" in extra or "rchitecture risk:" in extra else security
     risk = f"""<!-- final_review_risk_start -->
 <!-- final_review_risk_label
 **Merge Risk:** **{merge}** · up to `{covered}`
@@ -62,8 +66,10 @@ def group(name, *texts):
     return f'<details>\n<summary>&nbsp;<sub><img alt="{name}" src="x" /></sub> · {len(texts)}</summary>\n<ol>\n{entries}\n</ol>\n</details>'
 
 
-def thread(resolved, body="**直してください。**\n\n<!-- cr-comment:v1:aa -->", login="coderabbitai"):
-    return {"isResolved": resolved, "path": "src/a.py", "comments": {"nodes": [{"author": {"login": login}, "body": body, "url": "https://example.com/pull/1#t"}]}}
+def thread(resolved, body="**直してください。**\n\n<!-- cr-comment:v1:aa -->", login="coderabbitai", last=None):
+    first = {"author": {"login": login}, "body": body, "url": "https://example.com/pull/1#t"}
+    last = {"author": {"login": last}, "url": "https://example.com/pull/1#last"} if last else first
+    return {"isResolved": resolved, "path": "src/a.py", "comments": {"nodes": [first]}, "last": {"nodes": [last]}}
 
 
 def commit(login, parents=1, committer="web-flow"):
@@ -162,6 +168,16 @@ class Findings(unittest.TestCase):
         self.assertEqual(count, 1)
         self.assertIn("https://example.com/pull/1#t", report)
 
+    def test_reply_from_the_bot_after_ours(self):
+        """claude_skils の155番: 返信して解決済みにした後に、CodeRabbit が「対応済みと判定しません」と返した。"""
+        count, report = self.left(threads=[thread(True, last="coderabbitai")])
+        self.assertEqual(count, 1)
+        self.assertIn("https://example.com/pull/1#last", report)
+        settled = "**直してください。**\n<!-- cr-comment:v1:aa -->\n\n✅ Confirmed as addressed by @someone"
+        self.assertEqual(self.left(threads=[thread(True, settled, last="coderabbitai"), thread(True, last="someone")])[0], 0)
+        self.assertEqual(self.left(threads=[thread(False, last="coderabbitai")])[0], 1)  # 解決していない分だけ
+        self.assertEqual(self.left(threads=[thread(True, login="someone", last="coderabbitai")])[0], 0)
+
     def test_marks_in_summary(self):
         self.assertEqual(self.left(comments=[summary("🔵 Low")])[0], 1)
         # loupedeck-standalone の102番と同じ形: 画像の名前にしか印が無い
@@ -171,10 +187,16 @@ class Findings(unittest.TestCase):
         self.assertIn("risk: High", report)
         self.assertEqual(self.left(comments=[summary(extra='<img src="https://x/security-risk-v1/1.svg">')])[0], 0)
         self.assertEqual(self.left(comments=[summary(extra='<img src="https://x/security-risk-v1/9.svg">')])[0], 1)
-        only_badge = summary(merge=None, extra='<img src="https://x/merge-pair-v1/3.svg">')
-        self.assertEqual(self.left(comments=[only_badge])[0], 1)
+        for name, count in (("merge-pair-v1/3", 1), ("badges-v1/risk-v1/3", 1), ("risk-v1/1", 0)):
+            self.assertEqual(self.left(comments=[summary(merge=None, extra=f'<img src="https://x/{name}.svg">')])[0], count, name)
         reason = "**Architecture risk:** **Low** · up to `x`\n<!-- architecture_review_start -->設計の心配の文<!-- architecture_review_end -->"
         self.assertIn("設計の心配の文", self.left(comments=[summary(extra=reason)])[1])
+
+    def test_missing_security_mark_is_asked(self):
+        """loupedeck-standalone の70・71・101番: 画面には Moderate の理由があるのに、まとめ欄には印が無かった。"""
+        count, report = self.left(comments=[summary(security="")])
+        self.assertEqual(count, 1)
+        self.assertIn("まとめ欄に表示なし", report)
 
     def test_inline_findings_without_threads(self):
         listed = "#### Inline Comments\n" + "<li>a<!-- actionable-inline:0a --></li>" * 2
@@ -224,6 +246,16 @@ class Record(unittest.TestCase):
         self.assertEqual(self.state(comment(record(self.report))), "success")
         self.assertEqual(self.state(comment(record(self.report).replace("\n", "\r\n"))), "success")
 
+    def test_every_kind_of_template_line_can_be_filled(self):
+        """ひな形の行を埋めても読み取れない形だと、いつまでも合格にならない。"""
+        two = "<!-- cr-comment:v1:aa --><!-- cr-comment:v1:bb -->"
+        case = {"reviews": [self.review, review("本文", layout=False), review(group("Nitpick", "その他"))],
+                "threads": [thread(True, two, last="coderabbitai")]}
+        body = summary("High", security="", extra="| ![Error](u)&nbsp;Scope | 混ざっている |\n- **Major · security · inferred:** 鍵の保存先")
+        status, report = evaluate(comments=[body], **case)
+        self.assertIn("残り9件", status["description"])
+        self.assertEqual(evaluate(comments=[body, comment(record(report))], **case)[0]["state"], "success")
+
     def test_empty_or_vague_answers_do_not_count(self):
         for answer in ("", "確認済み", "対応しました", "OK", "はい、問題ありません"):
             self.assertEqual(self.state(comment(record(self.report, answer))), "failure", answer)
@@ -231,10 +263,14 @@ class Record(unittest.TestCase):
     def test_marks_need_the_reasons_behind_the_link(self):
         """loupedeck-standalone の102番: 印の理由はリンク先の画面にだけあり、GitHub には出ていなかった。"""
         for reasons in ("直した（コミット abc1234）", "理由 件: 直した（コミット abc1234）", "理由2件", "理由を読んだ: 問題は残っていない",
-                        "理由3件: 確認済み", "理由3件: OK", "理由0件: なし", "直した。理由1件: 直した（コミット abc1234）"):
+                        "理由3件: 確認済み", "理由3件: OK", "理由2件: 1つ目は直した（コミット abc1234）", "理由2件: どちらも直した（コミット abc1234）",
+                        "理由2件: 1つ目は直した（コミット abc1234）、2つ目は",
+                        "理由2件: 1つ目は、2つ目は直した（コミット abc1234）", "理由2件: 1つ目は直した（コミット abc1234）、2つ目は確認済み",
+                        "理由3件: 1つ目は直した（コミット abc1234）、3つ目は起きない", "理由2件: 1つ目は確認済み、2つ目も確認済み", "理由0件: なし", "直した。理由1件: 直した（コミット abc1234）"):
             self.assertEqual(self.state(comment(record(self.report, reasons=reasons))), "failure", reasons)
         self.assertEqual(self.state(comment(record(self.report, reasons="理由 2 件：1つ目は直した（コミット abc1234）、2つ目は起きない"))), "success")
         self.assertEqual(self.state(comment(record(self.report, reasons="理由2件:\n  - 1つ目は直した（コミット abc1234）\n  - 2つ目は起きない"))), "success")
+        self.assertEqual(self.state(comment(record(self.report, reasons="理由3件: 1つ目と2つ目は直した（コミット abc1234）、3つ目は起きない"))), "success")
         self.assertIn("形が違う", evaluate(comments=[summary("Moderate"), comment(record(self.report, reasons="直した（コミット abc1234）"))])[1])
 
     def test_link_to_the_reasons(self):
@@ -248,10 +284,12 @@ class Record(unittest.TestCase):
         self.assertIn("リンクなし", evaluate(comments=[other])[1])
 
     def test_next_run_on_the_same_commit_needs_a_new_answer(self):
-        before, after = (summary("Moderate", extra=f'<a href="{HOME.replace("/runs/d", run)}">') for run in ("/runs/d", "/runs/e"))
-        done = comment(record(evaluate(comments=[before])[1]))
-        self.assertIn("残り0件", evaluate(comments=[before, done])[0]["description"])
-        self.assertIn("残り1件", evaluate(comments=[after, done])[0]["description"])
+        body = summary("Moderate", extra="| ![Error](u)&nbsp;Scope | 混ざっている |")
+        for before, after in (({"id": 1}, {"id": 2}), ({"started_at": "10:00"}, {"started_at": "11:00"})):
+            before, after = ({**LIMIT, "output": None, **run} for run in (before, after))
+            done = comment(record(evaluate(comments=[body], checks=[before])[1]))
+            self.assertIn("残り0件", evaluate(comments=[body, done], checks=[before])[0]["description"])
+            self.assertIn("残り2件", evaluate(comments=[body, done], checks=[after])[0]["description"])
 
     def test_every_number_needs_an_answer(self):
         lines = record(self.report).splitlines()
@@ -315,6 +353,16 @@ class Output(unittest.TestCase):
 
 
 class Copies(unittest.TestCase):
+    def test_ignored_comments_do_not_cancel_waiting_runs(self):
+        """何もしない実行が同じ組に入ると、待っている実行を取り消す。動かす人の区分は、2か所で同じにする。"""
+        text = (ROOT / ".github/workflows/review-checks.yml").read_text(encoding="utf-8")
+        group, condition = text.split("jobs:\n")
+        people = re.findall(r"contains\(fromJSON\('(\[.*?\])'\)", text)
+        self.assertEqual((len(people), len(set(people))), (2, 1))
+        self.assertIn("!contains(", group)
+        self.assertIn("github.run_id ||", group)
+        self.assertIn("comment.user.login == 'coderabbitai[bot]'", condition)
+
     def test_workflow_is_the_template(self):
         """このリポジトリのワークフローは、配るひな形と、先頭の説明と検査の置き場所だけが違う。"""
         body = [p.read_text(encoding="utf-8").split("name: review-checks\n", 1)[1]

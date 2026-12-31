@@ -7,7 +7,7 @@ on:
 
 permissions: {}
 
-concurrency: # 待っている分は最後の1つだけが残る。動いている分は止めない（途中で止めると、古い印が残る）
+concurrency:
   group: review-checks-live
 
 jobs:
@@ -43,13 +43,13 @@ jobs:
       - name: 指摘・印・記録を集めて調べる
         env:
           SHA: ${{ steps.pr.outputs.sha }}
-          ASKED: 'true'
+          ASKED: 'false'
           QUERY: |
             query($owner: String!, $repo: String!, $pr: Int!, $endCursor: String) {
               repository(owner: $owner, name: $repo) { pullRequest(number: $pr) {
                 reviewThreads(first: 100, after: $endCursor) {
                   pageInfo { hasNextPage endCursor }
-                  nodes { isResolved path comments(first: 1) { nodes { author { login } body url } } }
+                  nodes { isResolved path comments(first: 1) { nodes { author { login } body url } } last: comments(last: 1) { nodes { author { login } url } } }
                 } } } }
         run: |
           cd "$RUNNER_TEMP"
@@ -67,12 +67,12 @@ jobs:
           gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls/$PR/commits?per_page=100" > commits.json
           gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" > pulls.json
           # 記録を書いた人が、いまリポジトリに書き込めるか
-          jq -r '[.[][] | select(.user.type == "User" and ((.body // "") | contains("CodeRabbit の確認"))) | .user.login] | unique[]' comments.json > writers.txt; echo windschord >> writers.txt
+          jq -r '[.[][] | select(.user.type == "User" and ((.body // "") | contains("CodeRabbit の確認"))) | .user.login] | unique[]' comments.json > writers.txt
           : > permissions.txt
           while read -r login; do
             gh api "repos/$GITHUB_REPOSITORY/collaborators/$login/permission" --jq '{(.user.login): .permission}' >> permissions.txt
           done < writers.txt
-          jq -s 'add // {}' permissions.txt > permissions.json; cat permissions.json; jq '[.[][]|.number]' pulls.json
+          jq -s 'add // {}' permissions.txt > permissions.json
           python3 -I "$GITHUB_WORKSPACE/sdd/requirement-management/scripts/review_checks.py" --pr pr.json --reviews reviews.json --comments comments.json \
             --threads threads.json --commits commits.json --checks checks.json --pulls pulls.json --permissions permissions.json --report report.md --status status.json
           cat report.md >> "$GITHUB_STEP_SUMMARY"
