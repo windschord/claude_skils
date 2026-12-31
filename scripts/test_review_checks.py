@@ -315,6 +315,16 @@ class Output(unittest.TestCase):
 
 
 class Copies(unittest.TestCase):
+    def test_ignored_comments_do_not_cancel_waiting_runs(self):
+        """何もしない実行が同じ組に入ると、待っている実行を取り消す。動かす人の区分は、2か所で同じにする。"""
+        text = (ROOT / ".github/workflows/review-checks.yml").read_text(encoding="utf-8")
+        group, condition = text.split("jobs:\n")
+        people = re.findall(r"contains\(fromJSON\('(\[.*?\])'\)", text)
+        self.assertEqual((len(people), len(set(people))), (2, 1))
+        self.assertIn("!contains(", group)
+        self.assertIn("github.run_id ||", group)
+        self.assertIn("comment.user.login == 'coderabbitai[bot]'", condition)
+
     def test_workflow_is_the_template(self):
         """このリポジトリのワークフローは、配るひな形と、先頭の説明と検査の置き場所だけが違う。"""
         body = [p.read_text(encoding="utf-8").split("name: review-checks\n", 1)[1]

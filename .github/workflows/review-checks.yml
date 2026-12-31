@@ -15,7 +15,11 @@ on:
 permissions: {}
 
 concurrency: # 待っている分は最後の1つだけが残る。動いている分は止めない（途中で止めると、古い印が残る）
-  group: review-checks-${{ github.event.pull_request.number || github.event.issue.number || inputs.pr }}
+  # 関わりの無い人のコメントは別の組にする（同じ組だと、何もしない実行が、待っている実行を取り消す）
+  group: >-
+    review-checks-${{ github.event_name == 'issue_comment' && github.event.comment.user.login != 'coderabbitai[bot]' &&
+    !contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR", "CONTRIBUTOR"]'), github.event.comment.author_association) &&
+    github.run_id || github.event.pull_request.number || github.event.issue.number || inputs.pr }}
 
 jobs:
   evaluate:
