@@ -63,8 +63,8 @@ def thread(resolved, body="**直してください。**\n\n<!-- cr-comment:v1:aa
     return {"isResolved": resolved, "path": "src/a.py", "comments": {"nodes": [{"author": {"login": login}, "body": body, "url": "https://example.com/pull/1#t"}]}}
 
 
-def commit(login, parents=1):
-    return {"author": login and {"login": login}, "parents": [{}] * parents}
+def commit(login, parents=1, committer="web-flow"):
+    return {"author": login and {"login": login}, "committer": committer and {"login": committer}, "parents": [{}] * parents}
 
 
 def evaluate(pr=None, reviews=(), comments=(), threads=(), commits=(), checks=()):
@@ -116,7 +116,8 @@ class Seen(unittest.TestCase):
         self.assertEqual(evaluate(bot, commits=[own, merge])[0]["state"], "success")
         self.assertEqual(evaluate(bot, commits=[own], threads=[thread(False)])[0]["state"], "failure")
         # oci-cache の55番と同じ形: 自動のプルリクに、AI がコードを足した
-        for added in ([own, commit("claude")], [own, commit(None)], []):
+        for added in ([own, commit("claude")], [own, commit(None)], [],
+                      [commit("dependabot[bot]", committer="claude")], [own, commit("claude", 2, "claude")], [commit("dependabot[bot]", committer=None)]):
             self.assertEqual(evaluate(bot, commits=added)[0]["state"], "pending")
         self.assertEqual(evaluate(pull(author="claude[bot]"), commits=[own])[0]["state"], "pending")
 
@@ -161,6 +162,8 @@ class Findings(unittest.TestCase):
         listed = "#### Inline Comments\n" + "<li>a<!-- actionable-inline:0a --></li>" * 2
         self.assertEqual(self.left(reviews=[review(listed)], threads=[thread(True)])[0], 1)
         self.assertEqual(self.left(reviews=[review(listed)], threads=[thread(True)] * 2)[0], 0)
+        both = thread(True, "<!-- cr-comment:v1:aa --><!-- cr-comment:v1:bb -->")
+        self.assertEqual(self.left(reviews=[review(listed)], threads=[both])[0], 1)  # 1つのスレッドに2件ある分だけ
 
     def test_pre_merge_checks(self):
         rows = "| ![Passed](u)&nbsp;Title check | よい |\n| ![Warning](u)&nbsp;Docs | 足りない |\n| ![Error](u)&nbsp;Scope | 混ざっている |\n| ![Inconclusive](u)&nbsp;Issues | 分からない |"
@@ -230,6 +233,9 @@ class Record(unittest.TestCase):
         badge = '<img src="https://x/security-risk-v1/4.svg">'
         before = evaluate(comments=[summary(covered=OLD, extra=badge)], checks=[LIMIT])[1]
         self.assertIn("残り1件", evaluate(comments=[summary(extra=badge), comment(record(before))])[0]["description"])
+        failed = "| ![Error](u)&nbsp;Scope | 混ざっている |"
+        before = evaluate(comments=[summary(covered=OLD, extra=failed)], checks=[LIMIT])[1]
+        self.assertIn("残り1件", evaluate(comments=[summary(extra=failed), comment(record(before))])[0]["description"])
 
 
 class Output(unittest.TestCase):

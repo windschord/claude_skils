@@ -91,7 +91,7 @@ PRの全体要約として投稿される。要約の文（Walkthrough、Changes
 | 最後に見たコミット | `final_review_risk_coverage` の `coveredCommitId`。先頭のコミットと違えば、最新の変更は見ていない |
 | 見ていない知らせ | `Review limit reached`・`Review skipped`・`Review failed` の見出し |
 
-| 最後に見たコミット | `final_review_risk_coverage` の `coveredCommitId`。先頭のコミットと違えば、最新の変更を見ていない |
+まとめ欄の1つのコメントは書き換えられ続け、マージや上限で前の印が消える場合もある。マージの前に読む。
 
 判定方法: bodyが以下のいずれかで始まる場合はSummary
 - `## Summary by CodeRabbit`

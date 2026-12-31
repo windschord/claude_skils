@@ -149,7 +149,7 @@ def summary_items(body: str) -> dict[str, str]:
     for severity, text in findings:
         found[make_id(text)] = f"まとめ欄・Architecture・{severity}: {text}"
     for kind, name, text in PREMERGE.findall(body):
-        found[make_id("pre-merge", name, plain(text))] = f"まとめ欄・Pre-merge checks・{kind}: {plain(name)}。{plain(text)}"
+        found[make_id("pre-merge", name, plain(text), covered)] = f"まとめ欄・Pre-merge checks・{kind}: {plain(name)}。{plain(text)}"
     return found
 
 
@@ -158,7 +158,7 @@ def unseen_reason(body: str, checks: list[dict]) -> tuple[str, str, str]:
     check = checks[0] if checks else None
     title = snippet(plain(((check or {}).get("output") or {}).get("title") or ""), 60)
     if check and check["status"] != "completed":
-        return "pending", "CodeRabbit が最新の変更を見ているところ", "終わると、この検査がもう一度動く。何もしなくてよい"
+        return "pending", "CodeRabbit が最新の変更を見ているところ", "終わると、この検査がもう一度動く。10分ほど待っても変わらない時は、プルリクに何かコメントを書くか、この検査を手で動かす"
     if "rate limited" in title.lower() or "## Review limit reached" in body:
         wait = re.search(r"Next included review available in ([^.*\n]{1,40})", body)
         when = f"（まとめ欄の表示では、あと {snippet(wait[1], 40)}）" if wait else ""
@@ -188,9 +188,14 @@ def answers(comments: list[dict]) -> dict[str, str]:
 
 
 def automated(pr: dict, commits: list[dict]) -> bool:
-    """自動のプルリクで、人や AI がコードを足していないもの。main を取り込んだだけのマージは数えない。"""
+    """自動のプルリクで、人や AI がコードを足していないもの。GitHub の画面で main を取り込んだだけのマージは数えない。
+
+    手元で書き換えたコミットや手元のマージは、作者が bot のままでも committer が変わるので、待つほうに入れる。
+    """
     names = [(c["author"] or {}).get("login") for c in commits if len(c["parents"]) < 2]
-    return pr["user"]["login"] in AUTOMATED_AUTHORS and bool(names) and all(name in AUTOMATED_AUTHORS for name in names)
+    made_by = [(c["committer"] or {}).get("login") for c in commits]
+    return (pr["user"]["login"] in AUTOMATED_AUTHORS and bool(names) and all(name in AUTOMATED_AUTHORS for name in names)
+            and all(name in [*AUTOMATED_AUTHORS, "web-flow"] for name in made_by))
 
 
 def evaluate(pr: dict, reviews: list[dict], comments: list[dict], threads: list[dict], commits: list[dict], checks: list[dict]) -> tuple[dict, str]:
