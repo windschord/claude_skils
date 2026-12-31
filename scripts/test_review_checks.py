@@ -419,7 +419,7 @@ class Copies(unittest.TestCase):
             ("pull_request_target", {"pull_request": fork}, True),
             ("workflow_dispatch", {}, True),
             ("issue_comment", (bot, "NONE", "open"), True),
-            ("issue_comment", (other, "OWNER", "open"), True),
+            *(("issue_comment", (other, person, "open"), True) for person in ("OWNER", "MEMBER", "COLLABORATOR", "CONTRIBUTOR")),
             ("issue_comment", (other, "NONE", "open"), False),
             ("pull_request_review_comment", {"pull_request": mine, "comment": {"user": {"login": bot}, "author_association": "NONE"}}, True),
             ("pull_request_review_comment", {"pull_request": mine, "comment": {"user": {"login": other}, "author_association": "OWNER"}}, False),
@@ -435,7 +435,7 @@ class Copies(unittest.TestCase):
         for name in ("pull_request_target", "issue_comment", "pull_request_review_comment", "workflow_dispatch"):
             self.assertIn(f"\n  {name}:", self.WORKFLOW)
 
-    def run_step(self, name, files, outcome="success", workspace=ROOT):
+    def run_step(self, name, files, outcome="success", workspace=ROOT, code=0):
         """ワークフローの1つの手順を、にせの gh と検査で動かし、付いた印の順番を返す。"""
         script = re.search(rf"- name: {name}\n.*?        run: \|\n((?:          [^\n]*\n)+)", self.WORKFLOW, re.S)[1]
         with tempfile.TemporaryDirectory() as tmp:
@@ -462,7 +462,7 @@ pathlib.Path("status.json").write_text(json.dumps({{"state": "{outcome}", "descr
                    "GITHUB_REPOSITORY": "o/r", "GITHUB_REPOSITORY_OWNER": "o", "GITHUB_OUTPUT": f"{tmp}/output", "GITHUB_STEP_SUMMARY": f"{tmp}/summary",
                    "PR": "7", "SHA": HEAD, "ASKED": "false", "QUERY": "", "RUN_URL": "u"}
             done = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", textwrap.dedent(script)], env=env, capture_output=True, text=True, cwd=tmp)
-            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertEqual(done.returncode, code, done.stderr)
             marks = where / "marks"
             return marks.read_text().split() if marks.exists() else []
 
@@ -472,6 +472,10 @@ pathlib.Path("status.json").write_text(json.dumps({{"state": "{outcome}", "descr
             statuses = [{"context": "review-checks", "state": state}] if state else []
             files = {"/status": {"statuses": statuses}, "/pulls/7": {"state": "open", "head": {"sha": HEAD}}}
             self.assertEqual(self.run_step("先頭のコミットを調べ、調べ終わるまで止めておく", files), marks, state)
+
+    def test_closed_pull_is_not_marked(self):
+        files = {"/status": {"statuses": [{"context": "review-checks", "state": "success"}]}, "/pulls/7": {"state": "closed", "head": {"sha": HEAD}}}
+        self.assertEqual(self.run_step("先頭のコミットを調べ、調べ終わるまで止めておく", files, code=1), [])
 
     def test_mark_after_checking(self):
         checks = {"check-runs": {"check_runs": []}}
