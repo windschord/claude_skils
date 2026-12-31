@@ -1288,10 +1288,10 @@ def cmd_import_feedback(args) -> None:
                 if sel and exported_at and exported_at == sel["judged_at"] and sel["customer_judgement"] != "未確認":
                     print(
                         f"  警告: {item_id} の顧客判定を「{sel['customer_judgement']}」から「{judgement}」に変えました。"
-                        "同じExcelを分けて返した回答どうしで判定が違います。どちらが正しいかを顧客に確かめてください",
+                        "同じExcelの、先に取り込んだ分（出力した時に入っていた判定を含む）と違います。どちらが正しいかを顧客に確かめてください",
                         file=sys.stderr,
                     )
-                changed = {"judgement": judgement, "at": exported_at or now(), "now": now()}
+                changed = {"judgement": judgement, "at": exported_at or "1970-01-01 00:00:00", "now": now()}
                 sql = "UPDATE selections SET customer_judgement = :judgement, judged_at = :at, updated_at = :now WHERE item_id = :id"
             cur = conn.execute(sql, {**changed, "id": item_id})
             if cur.rowcount:

@@ -159,6 +159,16 @@ class ImportFeedback(Case):
         self.assertEqual(self.take(self.excel(rate=("承認", None)))[0], 0)
         self.assertEqual(self.judgement(), "承認")
 
+    def test_sheet_without_a_date_counts_as_the_oldest(self):
+        def old(sheet):
+            sheet.cell(3, 1).value = None
+        unstamped, stamped = self.excel(edit=old, rate=("承認", None)), self.excel(rate=("要修正", None))
+        self.take(unstamped)
+        self.assertEqual(self.judgement(), "承認")
+        for path in (stamped, unstamped):
+            self.take(path)
+            self.assertEqual(self.judgement(), "要修正")
+
     def test_one_sheet_returned_in_parts(self):
         """顧客が1つのExcelを分けて返す。先に返した分に初めから入っていた「承認」で、後の「要修正」を止めない。"""
         self.take(self.excel(rate=("承認", None), rto=("承認", None)))
@@ -182,7 +192,7 @@ class ImportFeedback(Case):
         self.take(self.excel(rate=("要修正", None)))
         self.tick = 0
         self.register(self.data, "99.99%")
-        self.take(self.excel(rate=("承認", None)))
+        self.assertNotIn("どちらが正しいか", self.take(self.excel(rate=("承認", None)))[1])
         self.assertEqual(self.judgement(), "承認")
 
     def test_sheets_made_before_the_first_answer_came_back(self):
