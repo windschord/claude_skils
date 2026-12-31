@@ -34,7 +34,11 @@ def comment(body, login="someone", kind="User"):
     return {"user": {"login": login, "type": kind}, "body": body}
 
 
-def summary(merge="Minimal", covered=HEAD, extra="", text="問題は残っていません。"):
+SECURE = '\n<img src="https://x/security-risk-v1/1.svg">'
+
+
+def summary(merge="Minimal", covered=HEAD, extra="", text="問題は残っていません。", security=SECURE):
+    extra += "" if "security-risk-v1" in extra or "rchitecture risk:" in extra else security
     risk = f"""<!-- final_review_risk_start -->
 <!-- final_review_risk_label
 **Merge Risk:** **{merge}** · up to `{covered}`
@@ -171,10 +175,16 @@ class Findings(unittest.TestCase):
         self.assertIn("risk: High", report)
         self.assertEqual(self.left(comments=[summary(extra='<img src="https://x/security-risk-v1/1.svg">')])[0], 0)
         self.assertEqual(self.left(comments=[summary(extra='<img src="https://x/security-risk-v1/9.svg">')])[0], 1)
-        only_badge = summary(merge=None, extra='<img src="https://x/merge-pair-v1/3.svg">')
-        self.assertEqual(self.left(comments=[only_badge])[0], 1)
+        for name, count in (("merge-pair-v1/3", 1), ("badges-v1/risk-v1/3", 1), ("risk-v1/1", 0)):
+            self.assertEqual(self.left(comments=[summary(merge=None, extra=f'<img src="https://x/{name}.svg">')])[0], count, name)
         reason = "**Architecture risk:** **Low** · up to `x`\n<!-- architecture_review_start -->設計の心配の文<!-- architecture_review_end -->"
         self.assertIn("設計の心配の文", self.left(comments=[summary(extra=reason)])[1])
+
+    def test_missing_security_mark_is_asked(self):
+        """loupedeck-standalone の70・71・101番: 画面には Moderate の理由があるのに、まとめ欄には印が無かった。"""
+        count, report = self.left(comments=[summary(security="")])
+        self.assertEqual(count, 1)
+        self.assertIn("まとめ欄に表示なし", report)
 
     def test_inline_findings_without_threads(self):
         listed = "#### Inline Comments\n" + "<li>a<!-- actionable-inline:0a --></li>" * 2
@@ -231,7 +241,8 @@ class Record(unittest.TestCase):
     def test_marks_need_the_reasons_behind_the_link(self):
         """loupedeck-standalone の102番: 印の理由はリンク先の画面にだけあり、GitHub には出ていなかった。"""
         for reasons in ("直した（コミット abc1234）", "理由 件: 直した（コミット abc1234）", "理由2件", "理由を読んだ: 問題は残っていない",
-                        "理由3件: 確認済み", "理由3件: OK", "理由0件: なし", "直した。理由1件: 直した（コミット abc1234）"):
+                        "理由3件: 確認済み", "理由3件: OK", "理由2件: 1つ目は直した（コミット abc1234）", "理由2件: どちらも直した（コミット abc1234）",
+                        "理由3件: 1つ目は直した（コミット abc1234）、3つ目は起きない", "理由2件: 1つ目は確認済み、2つ目も確認済み", "理由0件: なし", "直した。理由1件: 直した（コミット abc1234）"):
             self.assertEqual(self.state(comment(record(self.report, reasons=reasons))), "failure", reasons)
         self.assertEqual(self.state(comment(record(self.report, reasons="理由 2 件：1つ目は直した（コミット abc1234）、2つ目は起きない"))), "success")
         self.assertEqual(self.state(comment(record(self.report, reasons="理由2件:\n  - 1つ目は直した（コミット abc1234）\n  - 2つ目は起きない"))), "success")
@@ -248,10 +259,12 @@ class Record(unittest.TestCase):
         self.assertIn("リンクなし", evaluate(comments=[other])[1])
 
     def test_next_run_on_the_same_commit_needs_a_new_answer(self):
-        before, after = (summary("Moderate", extra=f'<a href="{HOME.replace("/runs/d", run)}">') for run in ("/runs/d", "/runs/e"))
-        done = comment(record(evaluate(comments=[before])[1]))
-        self.assertIn("残り0件", evaluate(comments=[before, done])[0]["description"])
-        self.assertIn("残り1件", evaluate(comments=[after, done])[0]["description"])
+        body = summary("Moderate", extra="| ![Error](u)&nbsp;Scope | 混ざっている |")
+        for before, after in (({"id": 1}, {"id": 2}), ({"started_at": "10:00"}, {"started_at": "11:00"})):
+            before, after = ({**LIMIT, "output": None, **run} for run in (before, after))
+            done = comment(record(evaluate(comments=[body], checks=[before])[1]))
+            self.assertIn("残り0件", evaluate(comments=[body, done], checks=[before])[0]["description"])
+            self.assertIn("残り2件", evaluate(comments=[body, done], checks=[after])[0]["description"])
 
     def test_every_number_needs_an_answer(self):
         lines = record(self.report).splitlines()

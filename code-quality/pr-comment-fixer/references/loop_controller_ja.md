@@ -108,6 +108,17 @@ gh pr checks {PR番号} --json name,state,conclusion \
 - `state: "completed"` かつ `conclusion: "failure"` → fail
 - `state: "pending"` or `state: "queued"` → 未完了（待機継続）
 
+`review-checks` は、Actions のジョブの結果でなく、先頭のコミットに付いた印で判定する。ジョブは、指摘が残っていても成功で終わる。
+
+```bash
+gh api repos/{owner}/{repo}/commits/{先頭のコミット}/status \
+  --jq '.statuses[] | select(.context == "review-checks") | {state, description, target_url}'
+```
+
+- `state: "success"` → pass
+- `state: "pending"` → 未完了（待機継続）
+- `state: "failure"` または `state: "error"` → fail（`target_url` を開くと、残っている指摘が読める）
+
 ### 待機のタイムアウト
 
 `maxWaitSeconds`（デフォルト120秒）を超えた場合:
@@ -159,8 +170,8 @@ gh pr checks {PR番号} --json name,state,conclusion \
   │     │     └── YES → 次の条件へ
   │     │
   │     ├── review-checks の答えが残っている?
-  │     │     ├── YES（CodeRabbit が先頭のコミットを見終わっていない） → 見終わるのを待つ。待ち時間を超えたら、レポートに記載 → 終了
-  │     │     ├── YES（見終わっている） → 答えを書き、もう一度動くのを待つ（直さない理由が要るものは、レポートに記載 → 終了）
+  │     │     ├── YES（CodeRabbit が先頭のコミットを見終わっていない。自動のプルリクを除く） → 見終わるのを待つ。待ち時間を超えたら、レポートに記載 → 終了
+  │     │     ├── YES（見終わっているか、自動のプルリク） → 答えを書き、もう一度動くのを待つ（直さない理由が要るものは、レポートに記載 → 終了）
   │     │     └── NO → 次の条件へ
   │     │
   │     ├── CI全チェック pass?
