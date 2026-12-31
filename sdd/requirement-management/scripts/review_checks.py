@@ -303,8 +303,9 @@ def evaluate(pr: dict, reviews: list[dict], comments: list[dict], threads: list[
     running = any(c["status"] != "completed" for c in checks)
     covered = covered_commit(summary) == head
     seen = covered and bool(checks) and not running  # 同じコミットを見直している間は、前の結果で通さない
-    # CodeRabbit は bot のプルリクを見ないので待たない。指摘があれば、ほかと同じく確かめる
-    exempt = automated(pr, commits) and not running
+    # CodeRabbit は bot のプルリクを見ないので待たない。指摘があれば、ほかと同じく確かめる。
+    # 頼まれて見た時は、ほかと同じくチェックも要る（無いと、見直しの回を区別できず、前の答えで通る）
+    exempt = automated(pr, commits) and not running and not (covered and not checks)
     steps: list[str] = []
     if seen and not (MERGE_RISK.search(summary) or MERGE_BADGE.search(summary)):
         state, why = "failure", "まとめ欄の印を読めない（CodeRabbit の書き方が変わったおそれ）"

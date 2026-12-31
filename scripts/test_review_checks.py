@@ -135,6 +135,9 @@ class Seen(unittest.TestCase):
     def test_automated_pull_does_not_wait_but_findings_count(self):
         bot, own, merge = pull(author="dependabot[bot]"), commit("dependabot[bot]"), commit("someone", 2)
         self.assertEqual(evaluate(bot, commits=[own], checks=[])[0]["state"], "success")
+        # 頼まれて見た自動のプルリクでは、チェックが無いと、見直しの回を区別できない
+        self.assertEqual(evaluate(bot, comments=[summary()], commits=[own], checks=[])[0]["state"], "failure")
+        self.assertEqual(evaluate(bot, comments=[summary()], commits=[own])[0]["state"], "success")
         # 人のマージは、GitHub の画面で競合を直して新しい内容を書いたものかもしれない
         self.assertEqual(evaluate(bot, commits=[own, merge], checks=[])[0]["state"], "pending")
         self.assertEqual(evaluate(bot, commits=[own, commit("dependabot[bot]", 2)])[0]["state"], "success")
