@@ -11,7 +11,8 @@ threads は GraphQL の reviewThreads を同じ形で取ったもの、checks �
 permissions は記録を書いた人ごとの権限（{"名前": "write"} の形）。
 
 見る場所:
-  1. 行の指摘（スレッド）。解決済みになっているか。1つのスレッドに指摘が2つ以上あれば、確認の記録も要る
+  1. 行の指摘（スレッド）。解決済みになっているか。1つのスレッドに指摘が2つ以上ある時と、こちらの返信に
+     CodeRabbit が返事をしていて、直ったと認めていない時は、確認の記録も要る
   2. レビュー本文だけにある指摘（Architecture Findings、Outside diff、Nitpick、Additional comments）
   3. まとめ欄の印（Merge Risk、Security / Architecture risk）と、落ちた Pre-merge checks。印の理由の全文は
      リンク先の画面にしか無く、機械では読めないので、読んだ理由の件数と、1つずつの答えを記録に求める
@@ -59,7 +60,8 @@ FINDING = re.compile(r"^- \*\*(\w+) · [^*\n]*\*\*(.*)$", re.M)
 PREMERGE = re.compile(r"^\|\s*!\[(?!Passed\])(\w+)\]\([^)]*\)(?:&nbsp;)?\s*([^|]*?)\s*\|(.*)\|\s*$", re.M)
 LINK = re.compile(r"https://app\.coderabbit\.ai/change-stack/[\w./-]+(?:\?[\w.=&;%-]*)?")
 REASONS = re.compile(r"\s*理由\s*(\d{1,3})\s*件\s*[:：]")
-NTH = re.compile(r"(\d+)つ目(?:は|も|と)?")
+NTH = re.compile(r"(\d+)つ目(は|も|と)?")
+SETTLED = re.compile(r"^✅ (?:Addressed|Confirmed as addressed)", re.M)  # CodeRabbit が、直ったと認めた時に指摘へ書き足す
 ANSWER = re.compile(r"^\s*[-*]\s+`([0-9a-f]{8})`(?:\s*（[^）]*）)?\s*[:：]\s*(.*)$")
 
 
@@ -174,7 +176,7 @@ def unseen_reason(body: str, checks: list[dict]) -> tuple[str, str, str]:
     check = checks[0] if checks else None
     title = snippet(plain(((check or {}).get("output") or {}).get("title") or ""), 60)
     if check and check["status"] != "completed":
-        return "pending", "CodeRabbit が最新の変更を見ているところ", "終わると、この検査がもう一度動く。10分ほど待っても変わらない時は、プルリクに何かコメントを書くか、この検査を手で動かす"
+        return "pending", "CodeRabbit が最新の変更を見ているところ", "終わるころに、この検査がもう一度動くことが多い。10分ほど待っても変わらない時は、プルリクに何かコメントを書くか、この検査を手で動かす"
     if "rate limited" in title.lower() or "## Review limit reached" in body:
         wait = re.search(r"Next included review available in ([^.*\n]{1,40})", body)
         when = f"（まとめ欄の表示では、あと {snippet(wait[1], 40)}）" if wait else ""
@@ -221,8 +223,13 @@ def enough(answer: str, risk: bool) -> bool:
         if not head:
             return False
         answer, count = answer[head.end():], int(head[1])
-        if count > 1 and (not set(range(1, count + 1)) <= {int(n) for n in NTH.findall(answer)} or not normalize(NTH.split(answer)[-1])):
-            return False  # 足りない番号があるか、最後の番号の後が書きかけ
+        if count > 1:
+            marks = list(NTH.finditer(answer))
+            ends = [mark.start() for mark in marks[1:]] + [len(answer)]
+            # 「1つ目と2つ目は直した」は、2つとも書いたとみなす
+            written = {int(mark[1]) for mark, end in zip(marks, ends) if mark[2] == "と" or MARK_ONLY.sub("", normalize(answer[mark.end():end]))}
+            if not set(range(1, count + 1)) <= written:
+                return False
     return len(MARK_ONLY.sub("", normalize(NTH.sub("", answer)))) >= MIN_ANSWER
 
 
@@ -263,6 +270,9 @@ def evaluate(pr: dict, reviews: list[dict], comments: list[dict], threads: list[
             posted += len(ids)
             if len(ids) > 1:
                 items[make_id("thread", *ids)] = f"行の指摘・1つのスレッドに指摘が{len(ids)}件: {first['url']}"
+            last = thread["last"]["nodes"][0]
+            if thread["isResolved"] and last["url"] != first["url"] and (last["author"] or {}).get("login") == BOT and not SETTLED.search(first["body"]):
+                items[make_id("reply", last["url"])] = f"行の指摘・返信の後の返事: CodeRabbit が、直ったとは認めていない。読んで、直すか理由を書く {last['url']}"
     listed = sum(len(INLINE.findall(review["body"] or "")) for review in reviews if by_bot(review))
     if listed > posted:
         items[make_id("inline", str(listed), str(posted))] = f"行の指摘の数が合わない: レビュー本文には{listed}件、付いているスレッドには{posted}件。レビュー本文の一覧と見比べる"

@@ -66,8 +66,10 @@ def group(name, *texts):
     return f'<details>\n<summary>&nbsp;<sub><img alt="{name}" src="x" /></sub> · {len(texts)}</summary>\n<ol>\n{entries}\n</ol>\n</details>'
 
 
-def thread(resolved, body="**直してください。**\n\n<!-- cr-comment:v1:aa -->", login="coderabbitai"):
-    return {"isResolved": resolved, "path": "src/a.py", "comments": {"nodes": [{"author": {"login": login}, "body": body, "url": "https://example.com/pull/1#t"}]}}
+def thread(resolved, body="**直してください。**\n\n<!-- cr-comment:v1:aa -->", login="coderabbitai", last=None):
+    first = {"author": {"login": login}, "body": body, "url": "https://example.com/pull/1#t"}
+    last = {"author": {"login": last}, "url": "https://example.com/pull/1#last"} if last else first
+    return {"isResolved": resolved, "path": "src/a.py", "comments": {"nodes": [first]}, "last": {"nodes": [last]}}
 
 
 def commit(login, parents=1, committer="web-flow"):
@@ -166,6 +168,16 @@ class Findings(unittest.TestCase):
         self.assertEqual(count, 1)
         self.assertIn("https://example.com/pull/1#t", report)
 
+    def test_reply_from_the_bot_after_ours(self):
+        """claude_skils の155番: 返信して解決済みにした後に、CodeRabbit が「対応済みと判定しません」と返した。"""
+        count, report = self.left(threads=[thread(True, last="coderabbitai")])
+        self.assertEqual(count, 1)
+        self.assertIn("https://example.com/pull/1#last", report)
+        settled = "**直してください。**\n<!-- cr-comment:v1:aa -->\n\n✅ Confirmed as addressed by @someone"
+        self.assertEqual(self.left(threads=[thread(True, settled, last="coderabbitai"), thread(True, last="someone")])[0], 0)
+        self.assertEqual(self.left(threads=[thread(False, last="coderabbitai")])[0], 1)  # 解決していない分だけ
+        self.assertEqual(self.left(threads=[thread(True, login="someone", last="coderabbitai")])[0], 0)
+
     def test_marks_in_summary(self):
         self.assertEqual(self.left(comments=[summary("🔵 Low")])[0], 1)
         # loupedeck-standalone の102番と同じ形: 画像の名前にしか印が無い
@@ -234,6 +246,16 @@ class Record(unittest.TestCase):
         self.assertEqual(self.state(comment(record(self.report))), "success")
         self.assertEqual(self.state(comment(record(self.report).replace("\n", "\r\n"))), "success")
 
+    def test_every_kind_of_template_line_can_be_filled(self):
+        """ひな形の行を埋めても読み取れない形だと、いつまでも合格にならない。"""
+        two = "<!-- cr-comment:v1:aa --><!-- cr-comment:v1:bb -->"
+        case = {"reviews": [self.review, review("本文", layout=False), review(group("Nitpick", "その他"))],
+                "threads": [thread(True, two, last="coderabbitai")]}
+        body = summary("High", security="", extra="| ![Error](u)&nbsp;Scope | 混ざっている |\n- **Major · security · inferred:** 鍵の保存先")
+        status, report = evaluate(comments=[body], **case)
+        self.assertIn("残り9件", status["description"])
+        self.assertEqual(evaluate(comments=[body, comment(record(report))], **case)[0]["state"], "success")
+
     def test_empty_or_vague_answers_do_not_count(self):
         for answer in ("", "確認済み", "対応しました", "OK", "はい、問題ありません"):
             self.assertEqual(self.state(comment(record(self.report, answer))), "failure", answer)
@@ -243,10 +265,12 @@ class Record(unittest.TestCase):
         for reasons in ("直した（コミット abc1234）", "理由 件: 直した（コミット abc1234）", "理由2件", "理由を読んだ: 問題は残っていない",
                         "理由3件: 確認済み", "理由3件: OK", "理由2件: 1つ目は直した（コミット abc1234）", "理由2件: どちらも直した（コミット abc1234）",
                         "理由2件: 1つ目は直した（コミット abc1234）、2つ目は",
+                        "理由2件: 1つ目は、2つ目は直した（コミット abc1234）", "理由2件: 1つ目は直した（コミット abc1234）、2つ目は確認済み",
                         "理由3件: 1つ目は直した（コミット abc1234）、3つ目は起きない", "理由2件: 1つ目は確認済み、2つ目も確認済み", "理由0件: なし", "直した。理由1件: 直した（コミット abc1234）"):
             self.assertEqual(self.state(comment(record(self.report, reasons=reasons))), "failure", reasons)
         self.assertEqual(self.state(comment(record(self.report, reasons="理由 2 件：1つ目は直した（コミット abc1234）、2つ目は起きない"))), "success")
         self.assertEqual(self.state(comment(record(self.report, reasons="理由2件:\n  - 1つ目は直した（コミット abc1234）\n  - 2つ目は起きない"))), "success")
+        self.assertEqual(self.state(comment(record(self.report, reasons="理由3件: 1つ目と2つ目は直した（コミット abc1234）、3つ目は起きない"))), "success")
         self.assertIn("形が違う", evaluate(comments=[summary("Moderate"), comment(record(self.report, reasons="直した（コミット abc1234）"))])[1])
 
     def test_link_to_the_reasons(self):
