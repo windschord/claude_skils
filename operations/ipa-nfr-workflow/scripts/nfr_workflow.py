@@ -460,8 +460,8 @@ def load_data(data_path: str) -> sqlite3.Connection:
                 (
                     item_id, s.get("level"), s.get("value"), s.get("note"),
                     judgement,
-                    # judged_at の無い以前の版のデータでは、判定があれば更新日時で代える
-                    s.get("judged_at") or (s.get("updated_at") if judgement != "未確認" else None),
+                    # judged_at の無い以前の版のデータでは、判定があれば更新日時で代える。それも無ければ、どのExcelよりも古いとみなす
+                    s.get("judged_at") or (None if judgement == "未確認" else s.get("updated_at") or "1970-01-01 00:00:00"),
                     s.get("updated_at") or now(),
                 ),
             )
@@ -1201,7 +1201,7 @@ def _is_older_judgement(judgement: str, exported_at, current: str, judged_at) ->
     if judgement == current or not judged_at:
         return False
     if exported_at == judged_at:
-        return judgement == "承認"
+        return judgement == "承認" and current != "未確認"
     return exported_at is None or exported_at < judged_at
 
 
@@ -1285,6 +1285,12 @@ def cmd_import_feedback(args) -> None:
                 changed = {"at": max(sel["judged_at"] or "", exported_at or "") or None}
                 sql = "UPDATE selections SET judged_at = :at WHERE item_id = :id"
             else:
+                if sel and exported_at and exported_at == sel["judged_at"] and sel["customer_judgement"] != "未確認":
+                    print(
+                        f"  警告: {item_id} の顧客判定を「{sel['customer_judgement']}」から「{judgement}」に変えました。"
+                        "同じExcelを分けて返した回答どうしで判定が違います。どちらが正しいかを顧客に確かめてください",
+                        file=sys.stderr,
+                    )
                 changed = {"judgement": judgement, "at": exported_at or now(), "now": now()}
                 sql = "UPDATE selections SET customer_judgement = :judgement, judged_at = :at, updated_at = :now WHERE item_id = :id"
             cur = conn.execute(sql, {**changed, "id": item_id})

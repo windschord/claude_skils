@@ -32,7 +32,7 @@ class Case(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.dir = Path(tmp.name)
-        self.clock = 0
+        self.clock, self.tick = 0, 1
         for name, value in {
             "_cue_export": lambda path: json.loads(Path(path).read_text(encoding="utf-8")),
             "_to_cue_text": lambda doc: json.dumps(doc, ensure_ascii=False), "now": self.now,
@@ -44,7 +44,7 @@ class Case(unittest.TestCase):
 
     def now(self):
         """読むたびに1秒進む時計。"""
-        self.clock += 1
+        self.clock += self.tick
         return f"2026-12-31 {self.clock // 3600:02}:{self.clock // 60 % 60:02}:{self.clock % 60:02}"
 
     def run_cli(self, *args):
@@ -168,6 +168,62 @@ class ImportFeedback(Case):
         self.take(self.fill(sheet, rate=("要修正", "99.95%")))
         self.assertEqual((self.judgement(), self.judgement(RTO)), ("要修正", "要修正"))
         self.assertIn("反映しなかった", self.take(self.fill(sheet, rate=("承認", None)))[1])
+        self.assertEqual(self.judgement(), "要修正")
+
+    def test_answers_in_one_sheet_that_differ_are_reported(self):
+        self.take(self.excel(rate=("要協議", None)))
+        sheet = self.dir / "both.xlsx"
+        self.ok("export-excel", "--data", self.data, "--output", sheet)
+        self.assertNotIn("どちらが正しいか", self.take(self.fill(sheet, rate=("承認", None)))[1])
+        self.assertIn("どちらが正しいか", self.take(self.fill(sheet, rto=("承認", None)))[1])
+
+    def test_approval_of_a_sheet_made_in_the_same_second(self):
+        """値を変えてすぐ（同じ秒に）出力したExcelの「承認」は、いまの値への回答。"""
+        self.take(self.excel(rate=("要修正", None)))
+        self.tick = 0
+        self.register(self.data, "99.99%")
+        self.take(self.excel(rate=("承認", None)))
+        self.assertEqual(self.judgement(), "承認")
+
+    def test_sheets_made_before_the_first_answer_came_back(self):
+        """2つのExcelを先に出しておき、順に返ってくる。比べるのは取り込んだ時刻でなく、出力した時刻。"""
+        first = self.excel(rate=("承認", None))
+        second = self.excel(rate=("要修正", None))
+        third = self.excel(rate=("承認", None))
+        self.take(first)
+        self.take(second)
+        self.assertEqual(self.judgement(), "要修正")
+        self.take(third)
+        self.assertEqual(self.judgement(), "承認")
+
+    def test_same_judgement_keeps_the_newest_time(self):
+        """同じ判定をもう一度受け取ったら、新しいほうの出力日時を覚える。古いほうを受け取っても戻さない。"""
+        first = self.excel(rate=("要修正", None))
+        middle = self.excel(rate=("要協議", None))
+        last = self.excel(rate=("要修正", None))
+        for sheet in (first, last, first):
+            self.take(sheet)
+        self.assertIn("反映しなかった", self.take(middle)[1])
+        self.assertEqual(self.judgement(), "要修正")
+
+    def test_value_changed_after_two_sheets(self):
+        first = self.excel(rate=("承認", None))
+        second = self.excel(rate=("承認", None))
+        self.take(first)
+        self.register(self.data, "99.99%")
+        self.register(self.data, "99.9%")
+        self.assertIn("反映しなかった", self.take(second)[1])
+        self.assertEqual(self.judgement(), "未確認")
+
+    def test_judgement_without_dates_can_be_saved(self):
+        doc = self.load()
+        doc["selections"][RATE]["customer_judgement"] = "承認"
+        for key in ("updated_at", "judged_at"):
+            doc["selections"][RATE].pop(key, None)
+        self.data.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+        self.ok("register", "--data", self.data, "--input", self.dir / "input.json")  # 中身は同じ
+        self.assertEqual(self.judgement(), "承認")
+        self.take(self.excel(rate=("要修正", None)))
         self.assertEqual(self.judgement(), "要修正")
 
     def test_unrelated_changes_do_not_block_the_latest_sheet(self):
