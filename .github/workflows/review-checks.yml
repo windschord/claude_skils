@@ -65,7 +65,7 @@ jobs:
               repository(owner: $owner, name: $repo) { pullRequest(number: $pr) {
                 reviewThreads(first: 100, after: $endCursor) {
                   pageInfo { hasNextPage endCursor }
-                  nodes { isResolved path comments(first: 1) { nodes { author { login } body url } } last: comments(last: 1) { nodes { author { login } url } } }
+                  nodes { isResolved path comments(first: 1) { nodes { author { login } body url lastEditedAt } } last: comments(last: 1) { nodes { author { login } url createdAt } } }
                 } } } }
         run: |
           cd "$RUNNER_TEMP"

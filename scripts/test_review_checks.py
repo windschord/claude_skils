@@ -66,9 +66,9 @@ def group(name, *texts):
     return f'<details>\n<summary>&nbsp;<sub><img alt="{name}" src="x" /></sub> · {len(texts)}</summary>\n<ol>\n{entries}\n</ol>\n</details>'
 
 
-def thread(resolved, body="**直してください。**\n\n<!-- cr-comment:v1:aa -->", login="coderabbitai", last=None):
-    first = {"author": {"login": login}, "body": body, "url": "https://example.com/pull/1#t"}
-    last = {"author": {"login": last}, "url": "https://example.com/pull/1#last"} if last else first
+def thread(resolved, body="**直してください。**\n\n<!-- cr-comment:v1:aa -->", login="coderabbitai", last=None, after=1, url="last"):
+    first = {"author": {"login": login}, "body": body, "url": "https://example.com/pull/1#t", "createdAt": "2026-12-31T01:00:00Z", "lastEditedAt": "2026-12-31T02:00:00Z"}
+    last = {"author": {"login": last}, "url": f"https://example.com/pull/1#{url}", "createdAt": f"2026-12-31T02:{after // 60:02}:{after % 60:02}Z"} if last else first
     return {"isResolved": resolved, "path": "src/a.py", "comments": {"nodes": [first]}, "last": {"nodes": [last]}}
 
 
@@ -175,7 +175,18 @@ class Findings(unittest.TestCase):
         self.assertIn("https://example.com/pull/1#last", report)
         settled = "**直してください。**\n<!-- cr-comment:v1:aa -->\n\n✅ Confirmed as addressed by @someone"
         self.assertEqual(self.left(threads=[thread(True, settled, last="coderabbitai"), thread(True, last="someone")])[0], 0)
+        # 新しいコミットを見て「✅ Addressed」を付けた51秒後に、「直っていない」と返した例（同じ155番）
+        added = settled.replace("Confirmed as addressed by @someone", "Addressed in commits aaaaaaa to bbbbbbb")
+        self.assertEqual(self.left(threads=[thread(True, added, last="coderabbitai", after=51)])[0], 1)
+        self.assertEqual(self.left(threads=[thread(True, added, last="coderabbitai", after=0)])[0], 0)
+        unknown = thread(True, settled, last="coderabbitai")
+        unknown["comments"]["nodes"][0]["lastEditedAt"] = None
+        self.assertEqual(self.left(threads=[unknown])[0], 1)
         self.assertEqual(self.left(threads=[thread(False, last="coderabbitai")])[0], 1)  # 解決していない分だけ
+        # 新しい返事には、前の答えを使い回せない
+        answered = comment(record(report))
+        self.assertEqual(self.left(threads=[thread(True, last="coderabbitai")], comments=[summary(), answered])[0], 0)
+        self.assertEqual(self.left(threads=[thread(True, last="coderabbitai", url="next")], comments=[summary(), answered])[0], 1)
         self.assertEqual(self.left(threads=[thread(True, login="someone", last="coderabbitai")])[0], 0)
 
     def test_marks_in_summary(self):
@@ -266,11 +277,18 @@ class Record(unittest.TestCase):
                         "理由3件: 確認済み", "理由3件: OK", "理由2件: 1つ目は直した（コミット abc1234）", "理由2件: どちらも直した（コミット abc1234）",
                         "理由2件: 1つ目は直した（コミット abc1234）、2つ目は",
                         "理由2件: 1つ目は、2つ目は直した（コミット abc1234）", "理由2件: 1つ目は直した（コミット abc1234）、2つ目は確認済み",
-                        "理由3件: 1つ目は直した（コミット abc1234）、3つ目は起きない", "理由2件: 1つ目は確認済み、2つ目も確認済み", "理由0件: なし", "直した。理由1件: 直した（コミット abc1234）"):
+                        "理由3件: 1つ目は直した（コミット abc1234）、3つ目は起きない",
+                        "理由2件: 1つ目は直した（コミット abc1234）、2つ目は直した（コミット abc1234）、3つ目は未対応",
+                        "理由1件: 1つ目は直した（コミット abc1234）、2つ目は未対応", "理由2件: 1つ目は直した、2つ目と同じ理由で起きない",
+                        "理由2件: 1つ目は、2つ目も1つ目の直しで解消した", "理由2件: 1つ目は確認済み、2つ目も確認済み", "理由0件: なし", "直した。理由1件: 直した（コミット abc1234）"):
             self.assertEqual(self.state(comment(record(self.report, reasons=reasons))), "failure", reasons)
         self.assertEqual(self.state(comment(record(self.report, reasons="理由 2 件：1つ目は直した（コミット abc1234）、2つ目は起きない"))), "success")
         self.assertEqual(self.state(comment(record(self.report, reasons="理由2件:\n  - 1つ目は直した（コミット abc1234）\n  - 2つ目は起きない"))), "success")
-        self.assertEqual(self.state(comment(record(self.report, reasons="理由3件: 1つ目と2つ目は直した（コミット abc1234）、3つ目は起きない"))), "success")
+        for reasons in ("理由3件: 1つ目と2つ目は直した（コミット abc1234）、3つ目は2つ目と同じ理由で起きない",
+                        "理由2件: 1つ目は直した（コミット abc1234）、2つ目も1つ目の直しで解消した", "理由2件: 1つ目、2つ目は直した（コミット abc1234）",
+                        "理由2件: 1つ目も2つ目も直した（コミット abc1234）", "理由2件: **1つ目:** 直した（コミット abc1234） **2つ目:** 起きない",
+                        "理由1件: 1つ目は直した（コミット abc1234）", "理由1件: 直した（コミット abc1234）"):
+            self.assertEqual(self.state(comment(record(self.report, reasons=reasons))), "success", reasons)
         self.assertIn("形が違う", evaluate(comments=[summary("Moderate"), comment(record(self.report, reasons="直した（コミット abc1234）"))])[1])
 
     def test_link_to_the_reasons(self):
