@@ -452,13 +452,16 @@ def load_data(data_path: str) -> sqlite3.Connection:
         )
     for item_id, s in selections.items():
         s = s or {}
+        judgement = s.get("customer_judgement") or "未確認"
         try:
             conn.execute(
                 "INSERT INTO selections (item_id, level, value, note,"
-                " customer_judgement, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+                " customer_judgement, judged_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (
                     item_id, s.get("level"), s.get("value"), s.get("note"),
-                    s.get("customer_judgement") or "未確認",
+                    judgement,
+                    # judged_at の無い以前の版のデータでは、判定があれば更新日時で代える
+                    s.get("judged_at") or (s.get("updated_at") if judgement != "未確認" else None),
                     s.get("updated_at") or now(),
                 ),
             )
@@ -522,6 +525,7 @@ def _serialize(conn) -> dict:
             "value": r["value"],
             "note": r["note"],
             "customer_judgement": r["customer_judgement"],
+            **({"judged_at": r["judged_at"]} if r["judged_at"] else {}),
             "updated_at": r["updated_at"],
         }
     for r in conn.execute("SELECT * FROM feedback ORDER BY id"):
@@ -549,7 +553,7 @@ def _core_state(conn) -> tuple:
         "SELECT system_name, model_system, master_file FROM project"
     ).fetchone())
     sel = [tuple(r) for r in conn.execute(
-        "SELECT item_id, level, value, note, customer_judgement, updated_at"
+        "SELECT item_id, level, value, note, customer_judgement, judged_at, updated_at"
         " FROM selections ORDER BY item_id"
     )]
     fb = [tuple(r) for r in conn.execute(
@@ -805,6 +809,12 @@ def cmd_register(args) -> None:
             "  WHEN COALESCE(selections.level, '') = COALESCE(excluded.level, '')"
             "   AND COALESCE(selections.value, '') = COALESCE(excluded.value, '')"
             "  THEN selections.customer_judgement ELSE '未確認' END,"
+            # 判定が一度でも付いた項目の値を変えたら、それより前に出力したExcelの判定は受け付けない
+            " judged_at = CASE"
+            "  WHEN (COALESCE(selections.level, '') = COALESCE(excluded.level, '')"
+            "   AND COALESCE(selections.value, '') = COALESCE(excluded.value, ''))"
+            "   OR (selections.judged_at IS NULL AND selections.customer_judgement = '未確認')"
+            "  THEN selections.judged_at ELSE excluded.updated_at END,"
             " level = excluded.level, value = excluded.value, note = excluded.note,"
             " updated_at = excluded.updated_at",
             (item_id, s.get("level"), s.get("value"), s.get("note"), now()),
@@ -1167,7 +1177,8 @@ def _check_sheet_project(ws, p, allow_other: bool):
         same = bool(title) and title[1].strip() == p["system_name"].strip()
     if not same:
         message = (
-            f"このExcelは、別の案件のものか、案件を確かめられません（Excelのシステム名: {name} / データのシステム名: {p['system_name']}）"
+            f"このExcelは、別の案件のものか、案件を確かめられません（Excelのシステム名: {name}、識別: {stamp[1] if stamp else 'なし'}"
+            f" / データのシステム名: {p['system_name']}、識別: {_project_key(p)}）"
         )
         if not allow_other:
             die(
@@ -1179,6 +1190,19 @@ def _check_sheet_project(ws, p, allow_other: bool):
         print("  警告: 3行目の管理情報が無いため、Excelの出力日時を確かめられません", file=sys.stderr)
         return None
     return stamp[2]
+
+
+def _is_older_judgement(judgement: str, exported_at, current: str, judged_at) -> bool:
+    """Excelの判定が、いまの判定より古いか、新しいと確かめられないか。judged_at はいまの判定が載っていたExcelの出力日時。
+
+    同じExcelを顧客が分けて返すことがあるので、同じ出力日時なら後から取り込んだほうを採る。ただし、
+    「要修正」「要協議」を「承認」に戻すのは、前に受け取ったファイルの取り込み直しと見分けられないので採らない。
+    """
+    if judgement == current or not judged_at:
+        return False
+    if exported_at == judged_at:
+        return judgement == "承認"
+    return exported_at is None or exported_at < judged_at
 
 
 def cmd_import_feedback(args) -> None:
@@ -1211,7 +1235,7 @@ def cmd_import_feedback(args) -> None:
         comment = str(row[hmap["顧客コメント（指摘・要望）"] - 1].value or "").strip()
         if item_id not in known:
             if comment or judgement not in ("", "未確認"):
-                unknown_rows.append(row[0].row)
+                unknown_rows.append(f"{row[0].row}行目")
                 print(
                     f"  警告: {row[0].row}行目の項目ID「{item_id or '空欄'}」はマスタに無いため取り込みません"
                     f"（顧客判定: {judgement or 'なし'} / コメント: {comment or 'なし'}）",
@@ -1244,28 +1268,26 @@ def cmd_import_feedback(args) -> None:
                 stale_judgements += 1
                 judgement = ""
         if judgement and judgement != "未確認":
-            # 今の判定より前に出力したExcelには、今の判定が載っていない。同じ値への古い判定で上書きしない
             sel = conn.execute(
-                "SELECT customer_judgement, updated_at FROM selections WHERE item_id = ?", (item_id,)
+                "SELECT customer_judgement, judged_at FROM selections WHERE item_id = ?", (item_id,)
             ).fetchone()
-            if (
-                sel and sel["customer_judgement"] not in ("未確認", judgement)
-                and (exported_at is None or exported_at < sel["updated_at"])
-            ):
+            if sel and _is_older_judgement(judgement, exported_at, sel["customer_judgement"], sel["judged_at"]):
                 print(
                     f"  警告: {item_id} の顧客判定「{judgement}」は反映しません。いまの判定"
-                    f"「{sel['customer_judgement']}」（{sel['updated_at']}）より後に出力したExcelだと確かめられないためです"
+                    f"「{sel['customer_judgement']}」（{sel['judged_at']} の時点）より新しい回答だと確かめられないためです"
                     "（判定が変わったのが正しければ、最新のExcelを出力して再確認を依頼してください）",
                     file=sys.stderr,
                 )
                 older_judgements += 1
                 judgement = ""
         if judgement and judgement != "未確認":
-            cur = conn.execute(
-                "UPDATE selections SET customer_judgement = ?, updated_at = ?"
-                " WHERE item_id = ?",
-                (judgement, now(), item_id),
-            )
+            if sel and sel["customer_judgement"] == judgement:
+                changed = {"at": max(sel["judged_at"] or "", exported_at or "") or None}
+                sql = "UPDATE selections SET judged_at = :at WHERE item_id = :id"
+            else:
+                changed = {"judgement": judgement, "at": exported_at or now(), "now": now()}
+                sql = "UPDATE selections SET customer_judgement = :judgement, judged_at = :at, updated_at = :now WHERE item_id = :id"
+            cur = conn.execute(sql, {**changed, "id": item_id})
             if cur.rowcount:
                 updated_judgements += 1
             else:
@@ -1304,6 +1326,14 @@ def cmd_import_feedback(args) -> None:
             for row in ws2.iter_rows(min_row=4):
                 content = str(row[col_content - 1].value or "").strip()
                 if not content:
+                    others = [str(c.value).strip() for c in row[1:] if str(c.value or "").strip()]
+                    if others:
+                        unknown_rows.append(f"{SHEET_EXTRA}の{row[0].row}行目")
+                        print(
+                            f"  警告: シート「{SHEET_EXTRA}」の{row[0].row}行目は「要求・指摘内容」が空のため取り込みません"
+                            f"（記入: {' / '.join(others)}）",
+                            file=sys.stderr,
+                        )
                     continue
                 classification = str(
                     row[hmap2.get("分類", 2) - 1].value or ""
@@ -1337,16 +1367,17 @@ def cmd_import_feedback(args) -> None:
 
     conn.commit()
     save_data(conn, args.data)
+    _check_schema_copy(Path(args.data))
     print(f"取り込み完了: {args.input}")
     print(f"  顧客判定の更新: {updated_judgements}項目")
     if stale_judgements:
         print(f"  値の不一致で判定を反映しなかった項目: {stale_judgements}項目（警告を参照）")
     if older_judgements:
-        print(f"  いまの判定より後のExcelだと確かめられず、判定を反映しなかった項目: {older_judgements}項目（警告を参照）")
+        print(f"  いまの判定より新しいと確かめられず、判定を反映しなかった項目: {older_judgements}項目（警告を参照）")
     if unknown_rows:
         print(
-            f"  項目IDがマスタに無く取り込まなかった行: {len(unknown_rows)}行"
-            f"（{', '.join(f'{n}行目' for n in unknown_rows)}。警告の中身を利用者に見せて扱いを決めてください）"
+            f"  取り込まなかった行: {len(unknown_rows)}行"
+            f"（{'、'.join(unknown_rows)}。警告の中身を利用者に見せて扱いを決めてください）"
         )
     print(f"  新規指摘: {len(imported)}件（重複スキップ: {skipped_dup}件）")
     for fid, kind, target, text in imported:

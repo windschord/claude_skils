@@ -159,6 +159,54 @@ class ImportFeedback(Case):
         self.assertEqual(self.take(self.excel(rate=("承認", None)))[0], 0)
         self.assertEqual(self.judgement(), "承認")
 
+    def test_one_sheet_returned_in_parts(self):
+        """顧客が1つのExcelを分けて返す。先に返した分に初めから入っていた「承認」で、後の「要修正」を止めない。"""
+        self.take(self.excel(rate=("承認", None), rto=("承認", None)))
+        sheet = self.dir / "second.xlsx"
+        self.ok("export-excel", "--data", self.data, "--output", sheet)
+        self.take(self.fill(sheet, rto=("要修正", "2時間")))
+        self.take(self.fill(sheet, rate=("要修正", "99.95%")))
+        self.assertEqual((self.judgement(), self.judgement(RTO)), ("要修正", "要修正"))
+        self.assertIn("反映しなかった", self.take(self.fill(sheet, rate=("承認", None)))[1])
+        self.assertEqual(self.judgement(), "要修正")
+
+    def test_unrelated_changes_do_not_block_the_latest_sheet(self):
+        first = self.excel(rate=("承認", None))
+        self.take(first)
+        latest = self.excel(rate=("要修正", "99.95%"))
+        self.take(first)  # 取り込み直し
+        self.register(self.data, "99.9%", "備考だけ変えた")
+        self.take(latest)
+        self.assertEqual(self.judgement(), "要修正")
+
+    def test_changing_the_value_and_back_does_not_revive_the_approval(self):
+        first = self.excel(rate=("承認", None))
+        self.take(first)
+        self.register(self.data, "99.99%")
+        self.register(self.data, "99.9%")
+        self.assertIn("反映しなかった", self.take(first)[1])
+        self.assertEqual(self.judgement(), "未確認")
+        self.take(self.excel(rate=("承認", None)))
+        self.assertEqual(self.judgement(), "承認")
+
+    def test_value_changed_before_any_judgement_is_not_blocked(self):
+        first = self.excel(rate=("承認", None))
+        self.register(self.data, "99.99%")
+        self.register(self.data, "99.9%")
+        self.take(first)
+        self.assertEqual(self.judgement(), "承認")
+
+    def test_data_of_the_previous_version(self):
+        """judged_at の無いデータでは、更新日時で代える。それも無ければ止めない。"""
+        old = self.excel(rate=("要修正", None))
+        for updated_at, expected in (("2026-12-31 23:00:00", "承認"), (None, "要修正")):
+            doc = self.load()
+            doc["selections"][RATE].update(customer_judgement="承認", updated_at=updated_at)
+            doc["selections"][RATE].pop("judged_at", None)
+            self.data.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+            self.take(old)
+            self.assertEqual(self.judgement(), expected)
+
     def test_same_judgement_again_is_quiet(self):
         path = self.excel(rate=("承認", None))
         self.take(path)
@@ -174,9 +222,11 @@ class ImportFeedback(Case):
             sheet.cell(last + 1, COMMENT).value = "足した行"
             sheet.cell(last + 2, JUDGE).value = "要協議"
             sheet.cell(last + 3, 4).value = "メモだけの行"
+            extra = sheet.parent[nfr.SHEET_EXTRA]
+            extra.cell(4, 4).value = "背景だけの行"
         code, out = self.take(self.excel(edit=edit, rto=("承認", None)))
         self.assertEqual((code, self.judgement(RTO)), (0, "承認"), out)
-        for text in ("A.2.1.9", "書き換えた行", "足した行", "要協議", "取り込まなかった行: 3行"):
+        for text in ("A.2.1.9", "書き換えた行", "足した行", "要協議", "背景だけの行", "取り込まなかった行: 4行"):
             self.assertIn(text, out)
         self.assertNotIn("メモだけの行", out)
 
@@ -210,8 +260,29 @@ class ExportWord(Case):
         self.assertEqual(self.export()[0], 0)
         self.register(self.data, "99.99%", "推奨値（要確認）")  # 本文に ※要確認 が付く
         self.assertEqual(self.export()[0], 1)
-        self.generate(self.project("b", "受発注システム", "99.99%"))
+        self.register(self.data, "99.99%")
+        self.generate(self.project("b", "受発注システム", "99.99%"))  # 値も名前も同じ別の案件
         self.assertEqual(self.export()[0], 1)
+
+    def test_every_value_in_the_body_counts(self):
+        def change(doc, key, value):
+            if key == "level":
+                doc["selections"][RATE]["level"] = value
+            elif key == "status":
+                doc["feedback"][0]["status"] = value
+            else:
+                doc["project"][key] = value
+        doc = self.load()
+        doc["feedback"] = [{"id": 1, "kind": "out_of_grade", "feedback": "月次報告がほしい", "status": "open"}]
+        original = json.dumps(doc, ensure_ascii=False)
+        self.data.write_text(original, encoding="utf-8")
+        self.generate()
+        self.assertEqual(self.export()[0], 0)
+        for key, value in (("level", "L4"), ("status", "accepted"), ("model_system", 3), ("system_name", "別の名前")):
+            doc = json.loads(original)
+            change(doc, key, value)
+            self.data.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+            self.assertEqual(self.export()[0], 1, key)
 
     def test_design_without_stamp_stops(self):
         self.generate()

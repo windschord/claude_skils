@@ -44,6 +44,7 @@ CREATE TABLE IF NOT EXISTS selections (
     customer_judgement TEXT DEFAULT '未確認'
                        CHECK (customer_judgement IN
                               ('未確認', '承認', '要修正', '要協議')),  -- 顧客判定（import-feedbackで更新）
+    judged_at          TEXT,                           -- いまの判定が載っていたExcelの出力日時（値を変えて未確認に戻した時は、その日時）
     updated_at         TEXT NOT NULL                   -- 更新日時（JST）
 );
 
