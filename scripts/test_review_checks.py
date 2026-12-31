@@ -242,6 +242,7 @@ class Record(unittest.TestCase):
         """loupedeck-standalone の102番: 印の理由はリンク先の画面にだけあり、GitHub には出ていなかった。"""
         for reasons in ("直した（コミット abc1234）", "理由 件: 直した（コミット abc1234）", "理由2件", "理由を読んだ: 問題は残っていない",
                         "理由3件: 確認済み", "理由3件: OK", "理由2件: 1つ目は直した（コミット abc1234）", "理由2件: どちらも直した（コミット abc1234）",
+                        "理由2件: 1つ目は直した（コミット abc1234）、2つ目は",
                         "理由3件: 1つ目は直した（コミット abc1234）、3つ目は起きない", "理由2件: 1つ目は確認済み、2つ目も確認済み", "理由0件: なし", "直した。理由1件: 直した（コミット abc1234）"):
             self.assertEqual(self.state(comment(record(self.report, reasons=reasons))), "failure", reasons)
         self.assertEqual(self.state(comment(record(self.report, reasons="理由 2 件：1つ目は直した（コミット abc1234）、2つ目は起きない"))), "success")

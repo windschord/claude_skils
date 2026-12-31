@@ -221,8 +221,8 @@ def enough(answer: str, risk: bool) -> bool:
         if not head:
             return False
         answer, count = answer[head.end():], int(head[1])
-        if count > 1 and not set(range(1, count + 1)) <= {int(n) for n in NTH.findall(answer)}:
-            return False
+        if count > 1 and (not set(range(1, count + 1)) <= {int(n) for n in NTH.findall(answer)} or not normalize(NTH.split(answer)[-1])):
+            return False  # 足りない番号があるか、最後の番号の後が書きかけ
     return len(MARK_ONLY.sub("", normalize(NTH.sub("", answer)))) >= MIN_ANSWER
 
 
