@@ -63,7 +63,7 @@ LINK = re.compile(r"https://app\.coderabbit\.ai/change-stack/[\w./-]+(?:\?[\w.=&
 REASONS = re.compile(r"\s*理由\s*(\d{1,3})\s*件\s*[:：]")
 NTH = re.compile(r"(\d+)つ目")
 # 扱いの書き出し（「1つ目は」「1つ目と2つ目は」）。「1つ目と同じ」「1つ目の直しで」のように、ほかの番号に触れただけの所は数えない
-HEADS = re.compile(r"(?:^|(?<=[\s、。，,;；・）)*「]))((?:\d+つ目(?:と|も|や|、|・))*\d+つ目)(?:の(?:指摘|理由|弱点))?(?!の|と同)(?:については|[はもがと*:：])*")
+HEADS = re.compile(r"(?:^|(?<=[\s、。，,;；・）)*「]))((?:\d+つ目(?:と|も|や|、|・))*\d+つ目)(?:の(?:指摘|理由|弱点)(?=[はも*:：]))?(?!の|と同)(?:については|[はもがと*:：])*")
 SETTLED = re.compile(r"^✅ (?:Addressed|Confirmed as addressed)", re.M)  # CodeRabbit が、直ったと認めた時に指摘へ書き足す
 SAME_TIME = 5  # 秒。返事と一緒に付いた印とみなす差
 ANSWER = re.compile(r"^\s*[-*]\s+`([0-9a-f]{8})`(?:\s*（[^）]*）)?\s*[:：]\s*(.*)$")

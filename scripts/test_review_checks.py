@@ -285,6 +285,7 @@ class Record(unittest.TestCase):
                         "理由2件: 1つ目は直した（コミット abc1234）、2つ目は直した（コミット abc1234）、3つ目は未対応",
                         "理由1件: 1つ目は直した（コミット abc1234）、2つ目は未対応", "理由2件: 1つ目は直した、2つ目と同じ理由で起きない",
                         "理由2件: 1つ目は、2つ目も1つ目の直しで解消した", "理由2件: 2つ目も1つ目の直しで解消した",
+                        "理由2件: 2つ目は直した（コミット abc1234）、1つ目の理由で起きなくなった",
                         "理由2件: 1つ目は直した（コミット abc1234）、2つ目が", "理由2件: 1つ目は直した（コミット abc1234）、2つ目については", "理由2件: 1つ目は確認済み、2つ目も確認済み", "理由0件: なし", "直した。理由1件: 直した（コミット abc1234）"):
             self.assertEqual(self.state(comment(record(self.report, reasons=reasons))), "failure", reasons)
         self.assertEqual(self.state(comment(record(self.report, reasons="理由 2 件：1つ目は直した（コミット abc1234）、2つ目は起きない"))), "success")
