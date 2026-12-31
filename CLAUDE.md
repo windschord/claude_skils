@@ -118,6 +118,7 @@ sdd-documentation（オーケストレーター）
   - `human-review`: 人の判断が要る箇所の一覧（`--check` で未確認・確認者なし・期限切れ・日付不正・要再確認・確認者不正なら exit 1）
   - `digest` / `version`: 実機確認の対象の指紋（`verified_digest`）／スクリプトの版
 - **scripts/pr_checks.py** - プルリク本文の「作業時チェック」の答えがそろっているかを確かめる（`answers`）／CLAUDE.md とPRテンプレートの見出しがそろっているかを確かめる（`labels`）。利用側の `scripts/` にコピーする。依存は標準ライブラリのみ
+- **scripts/review_checks.py** - CodeRabbit の指摘と印が、全部確かめられているかを調べる（行の指摘、レビュー本文、まとめ欄、最新のコミットを見たか）。利用側の `scripts/` に `pr_checks.py` と一緒にコピーする。依存は標準ライブラリのみ
 - **assets/templates/requirements_registry_template_ja.yaml** - 要求レジストリ雛形
 - **assets/templates/glossary_template_ja.yaml** - 用語集・検査ポリシー雛形
 - **assets/templates/change_proposal_template_ja.md** - 変更提案レポート（承認ゲート用）
@@ -126,6 +127,7 @@ sdd-documentation（オーケストレーター）
 - **assets/templates/ci_quality_gates_template.yml** - 要求充足の5段階品質ゲート（CI）
 - **assets/templates/work_checks_template_ja.md** - 作業時チェックの10個の問い（利用側の CLAUDE.md に入れる節）
 - **assets/templates/ci_pr_checks_template.yml** - プルリク本文に問いへの答えがそろっているかを見るCI（`pr-checks`）
+- **assets/templates/ci_review_checks_template.yml** - CodeRabbit の確認が残っている間は止めるCI（`review-checks`）
 - **assets/templates/release_template.yml** - release-please のワークフロー（人の確認ゲート付き）
 - **assets/templates/release_please_config.json** / **release_please_manifest.json** - release-please の設定
 - **assets/templates/approval_comment_template_ja.md** - 実機・手動検証の承認記録（PRコメント）
@@ -261,6 +263,10 @@ sdd-documentation（オーケストレーター）
 - **.github/workflows/pr-checks.yml** - このリポジトリのプルリクで、本文の「作業時チェック」を確かめる（requirement-management の `scripts/pr_checks.py` を直接使う）
 - **scripts/test_pr_checks.py** - `pr_checks.py` の回帰テスト。下の「作業時チェック」の節が `work_checks_template_ja.md` と同じ文であることも確かめるので、問いを変えるときは両方を同時に直す
 
+### .github/workflows/review-checks.yml + scripts/test_review_checks.py（CodeRabbit の確認）
+- **.github/workflows/review-checks.yml** - このリポジトリのプルリクで、CodeRabbit の確認が残っていないかを調べ、先頭のコミットに `review-checks` の印を付ける（requirement-management の `scripts/review_checks.py` を直接使う）
+- **scripts/test_review_checks.py** - `review_checks.py` の回帰テスト（`pr-checks.yml` の `pr-checks-test` で動く）。ワークフローがひな形と同じ内容であることも確かめるので、変えるときは両方を同時に直す
+
 ### .github/workflows/reqctl-test.yml + scripts/test_reqctl.py（要求の検査ツールのテスト）
 - **.github/workflows/reqctl-test.yml** - プルリクで `test_reqctl.py` を動かす
 - **scripts/test_reqctl.py** - requirement-management の `reqctl.py` の回帰テスト（要 PyYAML）。`REQCTL=<パス>` で別の版を指せる。`reqctl.py` を直すときは、直しを戻すと落ちるテストをここに足す
@@ -299,17 +305,26 @@ sdd-documentation（オーケストレーター）
 
 プルリク、要求、設計の案のレビューは、Opus で繰り返し、Fable は最後の確認に使う。書いた本人とは別のサブエージェントに頼む。
 
-1. **先に片付ける:** CI、作業時チェックの答え、届いている自動レビュー（CodeRabbit など）の指摘を済ませる。
+1. **先に片付ける:** CI、作業時チェックの答え、届いている自動レビュー（CodeRabbit など）の指摘を済ませる。CodeRabbit は、次の「CodeRabbit の確認」のとおり、書かれた場所を全部見る。
 2. **Opus で繰り返す:** 必須の指摘がなくなるまで、レビューと直しを繰り返す。1回目は変更の全体、2回目からは前回の後の差分と前回の指摘を見る。推奨と任意はまとめて直すか記録し、それだけのためにレビューをやり直さない。
 3. **Fable は最後に1回:** 必須がなくなったら、変更の全体を1回見る。頼むのは、CI が通ってマージの確認を待つだけになった時（要求や設計の案では、持ち主に承認を求める直前）。続けてマージするプルリクは、まとめて1回で頼んでよい。
 4. **Fable が必須を出したら:** 直して、手順2と同じく Opus で必須がなくなった後、Fable は直した所だけをもう1回見る。それでも必須が残るか新しく出たら、Fable を続けずに、持ち主に報告して進め方を決める。推奨と任意を直しただけなら、Fable へ戻さない。
 5. **最後の確認の後に動きが変わったら:** Opus で差分を見る。設計やデータの扱いまで変わった時は、Fable をもう1回通すかを持ち主に聞く。文だけの直しや、この変更が使う所に触れていない main の取り込みは、CI が通ればよい。
 
+- **CodeRabbit の確認:** マージを頼む前に、次の3つを全部済ませる。残っている間と、最新のコミットを CodeRabbit が見ていない間（無料枠の上限など）は、マージせずに持ち主へ知らせる。上限で見ない時は、空くまで待ってから `@coderabbitai review` とコメントして頼み直す。枠を何度も使わないように、頼むのは、Opus で必須がなくなった後、マージ前の1回にする（その後にコミットを足したら、もう一度頼む）。それまでは、見ていないことだけが理由で `review-checks` が落ちていても、手順2へ進んでよい。
+  - **見る場所:** 次の5つを、マージの前に全部見る（まとめ欄は、マージすると書き換わる）。
+    - 行の指摘
+    - レビュー本文だけにある指摘（Architecture Findings、Outside diff、Nitpick、Additional comments）
+    - まとめ欄の、落ちた Pre-merge checks と、Merge Risk・Security / Architecture risk の印
+    - 印のリンク先の画面。「Merge risk」と「Security architecture review」の「See details」を押し、理由を全部読む。GitHub に出ない指摘がある。まとめ欄に Security の印が無い時も、画面で確かめる
+    - 最新のコミットを見たか。Dependabot など自動のプルリクは、人や AI がコミットを足していなければ待たない（CodeRabbit が見ないため）
+  - **残す記録:** 行の指摘は、直すか理由を返信し、CodeRabbit の返事を読んでから解決済みにする（直してあり、もう「✅」が付いていて返事が無ければ、返信は要らない）。「✅」が同時に付かなかった返事、1つのスレッドに2つ以上ある指摘、ほかの場所の指摘と印は、プルリクのコメント「## CodeRabbit の確認」に、番号ごとに、直したコミットか直さない理由を書く。印には、リンク先で読んだ理由の件数と、1つずつの扱いを書く（「理由2件: 1つ目は直した（コミット …）、2つ目は…」）。番号とひな形は、CI（`review-checks`）の印の「Details」から開いた記録にある。
+  - **直していない弱点:** 記録には書かず、「持ち主に直接伝えた」とだけ書く。印の答えでも同じ（「理由2件: 1つ目は直した（コミット …）、2つ目は持ち主に直接伝えた」）。
 - **呼び方:** `subagent_type` は名前が `:reviewer` で終わる役（`ai-code-review:reviewer` など）、`model` は `opus`、最後の確認だけ `fable`。一覧に無ければ、依頼文に「読むだけ」と書いて別の役に頼む。`fable` が使えない時は、Opus で済ませたことにせず、最後の確認が残っていると持ち主に知らせる。
 - **依頼文に書くこと:** 種類（1回目は「通常」、Opus の2回目からと Fable の2回目は「直しの確認」、Fable の1回目は「最終確認」＝変更の全体を見て、前の回の結論はうのみにしない）、差分の範囲、持ち主の決定、前回の指摘。前の回のレビュー役には続けて頼まず、毎回新しく呼ぶ。
 - **必須の基準:** そのままマージすると起きると、筋道を示せるもの（不具合、データ損失、漏えい、要求や持ち主の決定との食い違い）。要求・設計の案・決まりの文書では、事実の誤り、互いの矛盾、書いた順に実行できない手順も含む。
 - **終わらない時:** Opus の4回目でも必須が残るか新しく出るなら、直しを足すのをやめて持ち主に知らせ、設計から見直す。見直した後は、変更の全体を見る1回目から数え直す。
-- **報告:** Opus と Fable の回数、それぞれが出した必須の件数を、作業の報告に書く。最後の確認で出た推奨のうち、直さなかったものも書く。
+- **報告:** Opus と Fable の回数、それぞれが出した必須の件数と、CodeRabbit の指摘と印の「見つかった数・対応した数・残った数」を、作業の報告に書く。最後の確認で出た推奨のうち、直さなかったものも書く。
 - **承認との関係:** レビューの指摘を直すことは、頼まれた変更を仕上げる作業に含め、1件ずつの承認は待たない。下の「デバッグ・エラー修正」の承認は、変更の外にある前からの不具合に使う。
 
 ## デバッグ・エラー修正の必須プロセス

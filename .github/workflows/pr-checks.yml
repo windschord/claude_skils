@@ -45,3 +45,5 @@ jobs:
           persist-credentials: false
       - name: 検査の回帰テスト
         run: python3 scripts/test_pr_checks.py
+      - name: CodeRabbit の確認の回帰テスト
+        run: python3 scripts/test_review_checks.py

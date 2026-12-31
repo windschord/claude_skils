@@ -26,7 +26,7 @@
 ### ブランチ保護（`main`）
 
 - PR必須。レビュー承認は、複数人で運用するときだけ必須にする（一人運用では自分のPRを承認できない）。AIの承認は数えない。
-- 必須ステータスチェック: `quality-gates.yml` の `stage1-spec` 〜 `stage4-acceptance`・`release-freeze`、`pr-checks.yml` の `pr-checks`、`release-please.yml` を置いた場合はその `human-review-gate`（リリース用PR以外ではスキップされ、成功扱いになる）。`release-freeze` は、止まっているリリースがなければ何もせず通るので、release-please を置かないリポジトリでも必須にしてよい。`release-please.yml` を置かないリポジトリで `human-review-gate` を必須にすると、一度も報告されずに全PRがマージできなくなるので、必須にしない。形式検証を使う場合は `stage5-formal` も必須にする（状態遷移・業務ルールのCUEが変わらないPRでは、手順が省略されて成功扱いになる）。
+- 必須ステータスチェック: `quality-gates.yml` の `stage1-spec` 〜 `stage4-acceptance`・`release-freeze`、`pr-checks.yml` の `pr-checks`、`release-please.yml` を置いた場合はその `human-review-gate`（リリース用PR以外ではスキップされ、成功扱いになる）。`release-freeze` は、止まっているリリースがなければ何もせず通るので、release-please を置かないリポジトリでも必須にしてよい。`release-please.yml` を置かないリポジトリで `human-review-gate` を必須にすると、一度も報告されずに全PRがマージできなくなるので、必須にしない。CodeRabbit を使い `review-checks.yml` を置いた場合は `review-checks` も必須にする（ジョブではなくコミットに付く印なので、一度付いてから選べる）。形式検証を使う場合は `stage5-formal` も必須にする（状態遷移・業務ルールのCUEが変わらないPRでは、手順が省略されて成功扱いになる）。
 - 最新の `main` を取り込んでいないブランチはマージ不可。
 - force push と削除を禁止する。
 - 会話の未解決コメントが残っているPRはマージ不可。
@@ -59,8 +59,9 @@ squashマージのコミットメッセージ（PRタイトル）が種別を決
 2. `main` にマージすると、release-please がリリース用PR（ブランチ `release-please--*`）を作り、更新し続ける。
 3. リリース用PRは `GITHUB_TOKEN` で作られ・更新されるので、品質ゲート・ビルドやテスト・`human-review-gate` の実行は承認待ちとして作られ、自動では動かない（`human-review --check` は、未確認・確認者なし・期限切れ・日付不正・要再確認・確認者不正があれば失敗する）。リリース用PRの画面で、書き込み権限のある人が「Approve workflows to run」を押すと動く。Actions 画面の「Run workflow」（`workflow_dispatch`）のチェックは必須チェックとして数えられないので、その代わりにはならない。マージする直前に、次のとおり CI を動かす。
    - 先に、`main` の先頭のコミットで release-please の実行が成功して終わっていることを確かめる（push 直後は一覧にまだ出ず、1つ前の実行を見てしまうことがあるので、実行のコミットと `main` の先頭の一致も見る。失敗した実行のあとでは、直近のコミットがリリース用PRに反映されていない）。実行中にリリース用PRを操作すると、release-please がリリース用PRを作り直したり、取り込みを上書きしたりする。PRが二重になったら、古い方は閉じたままにして、新しい方でこの手順をやり直す。
-   - リリース用PRが `main` に追いついていなければ、`gh pr update-branch <番号>` で取り込む（人の操作なので、これで CI が動く）。`docs:` だけのマージでは release-please がリリース用PRを更新しないことがあるので、確認記録を直したあとはこれで取り込む。
+   - リリース用PRが `main` に追いついていなければ、`gh pr update-branch <番号>` で取り込む（人の操作なので、これで CI が動く）。`docs:` だけのマージでは release-please がリリース用PRを更新しないことがあるので、確認記録を直したあとはこれで取り込む。`review-checks` を置いたリポジトリでは、取り込んだあとは CodeRabbit が見るのを待つので、リリース用PRに `@coderabbitai review` とコメントする。見終わったら、印への答えを書く（`quality_gates_ja.md` の「CodeRabbit の確認」）。bot が作ったPRを CodeRabbit がコメントで見るかは、CodeRabbit の案内にあるだけで、まだ試していない。見ないときは、持ち主に進め方を聞く。
    - 追いついていて CI が動いていなければ、人がリリース用PRの画面で「Approve workflows to run」を押す（承認待ちの実行がまとめて動く）。
+   - `review-checks` を必須にしている場合は、リリース用PRに何かコメントを1つ書くか、Actions の画面から番号を入れて `review-checks` を動かす（「Approve workflows to run」では動かない）。release-please がリリース用PRを更新するたびに行う。
    - 必須チェックがすべて通り、まだ `main` に追いついていることを確かめてからマージする。release-please がリリース用PRを更新したら、新しいコミットのCIはまた承認待ちになるので、もう一度「Approve workflows to run」を押す。
    - 落ちたら、承認フロー（`quality_gates_ja.md`）で再確認し、`docs/<要約>` ブランチのPRで `last_verified` を更新して `main` にマージする（承認コメントはそのPRに書く）。そのあと、この手順3の先頭（release-please の完了を待つ）からやり直す。
    - 承認で動かしたチェックが必須チェックに数えられるかは、公式文書に書かれていない。導入したら、最初のリリース用PRで、チェックが通ったあとにマージ欄が必須チェックを待ったままになっていないかを確かめる。確かめられるのは、承認だけで CI を動かした回に限る（`main` を取り込んだ回は人の操作で動いているので、確かめたことにならない）。

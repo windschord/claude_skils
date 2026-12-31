@@ -21,9 +21,10 @@
 │   └── …                      #   ユーザー向け文書
 ├── scripts/
 │   ├── reqctl.py              # スキルからコピーしたもの
-│   └── pr_checks.py           # 同上（作業時チェックの検査）
+│   ├── pr_checks.py           # 同上（作業時チェックの検査）
+│   └── review_checks.py       # 同上（CodeRabbit の確認の検査。CodeRabbit を使うときだけ）
 └── .github/
-    ├── workflows/             #   quality-gates.yml / pr-checks.yml / release-please.yml
+    ├── workflows/             #   quality-gates.yml / pr-checks.yml / review-checks.yml / release-please.yml
     ├── ISSUE_TEMPLATE/
     ├── PULL_REQUEST_TEMPLATE.md
     └── CODEOWNERS             #   任意。複数人で運用するときの承認者

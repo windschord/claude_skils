@@ -1,0 +1,121 @@
+# CodeRabbit の確認。requirement-management が配る ci_review_checks_template.yml と同じ内容で、検査の本体だけスキルの中のものを直接使う。
+name: review-checks
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+  issue_comment: # CodeRabbit がまとめ欄を書き直したとき、確認の記録を書いたとき
+    types: [created, edited, deleted]
+  pull_request_review_comment: # 行の指摘に CodeRabbit が返事をしたとき（合格の後に「直っていない」と返すことがある）
+    types: [created, edited]
+  workflow_dispatch: # スレッドを解決済みにしただけでは何も起きないので、手でも動かせるようにする
+    inputs:
+      pr:
+        description: プルリクの番号
+        required: true
+
+permissions: {}
+
+concurrency: # 待っている分は最後の1つだけが残る。動いている分は止めない（途中で止めると、古い印が残る）
+  # 動かさないコメント（関わりの無い人のもの、人の行の指摘、フォークの行の指摘）は別の組にする（同じ組だと、何もしない実行が、待っている実行を取り消す）
+  group: >-
+    review-checks-${{ github.event.comment && github.event.comment.user.login != 'coderabbitai[bot]' &&
+    (github.event_name == 'pull_request_review_comment' || !contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR", "CONTRIBUTOR"]'), github.event.comment.author_association)) &&
+    github.run_id || github.event_name == 'pull_request_review_comment' &&
+    github.event.pull_request.head.repo.full_name != github.repository && github.run_id || github.event.pull_request.number || github.event.issue.number || inputs.pr }}
+
+jobs:
+  evaluate:
+    # 行の指摘への返事は CodeRabbit のものだけで動かす。フォークからのプルリクでは印を付けられないので動かさない
+    # 公開リポジトリでは誰でもコメントできる。関わりの無い人のコメントでは動かさない（1つのコミットに付けられる印の数には上限がある）
+    if: >-
+      (github.event_name == 'pull_request_target' || github.event_name == 'workflow_dispatch') ||
+      (github.event_name == 'pull_request_review_comment' && github.event.comment.user.login == 'coderabbitai[bot]' &&
+      github.event.pull_request.state == 'open' && github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event_name == 'issue_comment' && github.event.issue.pull_request && github.event.issue.state == 'open' &&
+      (github.event.comment.user.login == 'coderabbitai[bot]' ||
+      contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR", "CONTRIBUTOR"]'), github.event.comment.author_association)))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
+      statuses: write # 先頭のコミットに印を付ける
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ github.event.pull_request.number || github.event.issue.number || inputs.pr }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: 先頭のコミットを調べ、調べ終わるまで止めておく
+        id: pr
+        run: |
+          [[ "$PR" =~ ^[0-9]+$ ]] || { echo "::error::プルリクの番号ではありません"; exit 1; }
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" > "$RUNNER_TEMP/pr.json"
+          [ "$(jq -r .state "$RUNNER_TEMP/pr.json")" = open ] || { echo "::error::開いているプルリクではありません"; exit 1; }
+          sha=$(jq -er .head.sha "$RUNNER_TEMP/pr.json")
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          # 前の結果が合格の時だけ「待ち」にする（ほかの印は、もうマージを止めている。印が無い時も、必須なら止まる）
+          now=$(gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$sha/status?per_page=100" --jq '.statuses[] | select(.context == "review-checks") | .state')
+          if [ "$now" = success ]; then
+            gh api "repos/$GITHUB_REPOSITORY/statuses/$sha" -f context=review-checks -f state=pending -f target_url="$RUN_URL" -f description="調べているところ" --silent
+          fi
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - name: 指摘・印・記録を集めて調べる
+        env:
+          SHA: ${{ steps.pr.outputs.sha }}
+          ASKED: ${{ github.event_name == 'issue_comment' && github.event.comment.user.login != 'coderabbitai[bot]' && contains(github.event.comment.body, '@coderabbitai') }}
+          QUERY: |
+            query($owner: String!, $repo: String!, $pr: Int!, $endCursor: String) {
+              repository(owner: $owner, name: $repo) { pullRequest(number: $pr) {
+                reviewThreads(first: 100, after: $endCursor) {
+                  pageInfo { hasNextPage endCursor }
+                  nodes { isResolved path comments(first: 1) { nodes { author { login } body url lastEditedAt } } last: comments(last: 1) { nodes { author { login } url createdAt } } }
+                } } } }
+        run: |
+          # pull_request_review_comment だけは、main に入る前のプルリクでも動く
+          [ -f "$GITHUB_WORKSPACE/sdd/requirement-management/scripts/review_checks.py" ] || { echo "::notice::main に検査がまだ無い"; exit 0; }
+          cd "$RUNNER_TEMP"
+          # 見直しを頼んだコメントの時は、CodeRabbit が動き出すのを待つ（すぐ調べると、前の結果で合格になる）
+          [ "$ASKED" != true ] || sleep 60
+          # まとめ欄の最後の書き直しは、CodeRabbit のチェックが終わる数秒前に来る。終わるのを少し待ってから、ほかを集める
+          for left in 9 8 7 6 5 4 3 2 1 0; do
+            gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs?check_name=CodeRabbit" > checks.json
+            jq -e 'any(.check_runs[]; .status != "completed")' checks.json > /dev/null || break
+            [ "$left" = 0 ] || sleep 10
+          done
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls/$PR/reviews?per_page=100" > reviews.json
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/issues/$PR/comments?per_page=100" > comments.json
+          gh api graphql --paginate --slurp -f query="$QUERY" -f owner="$GITHUB_REPOSITORY_OWNER" -f repo="${GITHUB_REPOSITORY#*/}" -F pr="$PR" > threads.json
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls/$PR/commits?per_page=100" > commits.json
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" > pulls.json
+          # 記録を書いた人が、いまリポジトリに書き込めるか
+          jq -r '[.[][] | select(.user.type == "User" and ((.body // "") | contains("CodeRabbit の確認"))) | .user.login] | unique[]' comments.json > writers.txt
+          : > permissions.txt
+          while read -r login; do
+            gh api "repos/$GITHUB_REPOSITORY/collaborators/$login/permission" --jq '{(.user.login): .permission}' >> permissions.txt
+          done < writers.txt
+          jq -s 'add // {}' permissions.txt > permissions.json
+          python3 -I "$GITHUB_WORKSPACE/sdd/requirement-management/scripts/review_checks.py" --pr pr.json --reviews reviews.json --comments comments.json \
+            --threads threads.json --commits commits.json --checks checks.json --pulls pulls.json --permissions permissions.json --report report.md --status status.json
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+          # 調べている間に閉じられていれば、印を付けない（同じコミットを引き継いだ別のプルリクの印を、上書きしない）
+          still=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .state)
+          [ "$still" = open ] || { echo "::notice::調べている間に、プルリクが閉じられた"; exit 0; }
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f context=review-checks -f state="$(jq -er .state status.json)" \
+            -f target_url="$RUN_URL" -f description="$(jq -er .description status.json)" --silent
+          # 調べている間に、同じコミットのプルリクが開かれていれば取り消す
+          [ "$(jq -r .state status.json)" = success ] || exit 0
+          twins=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" --jq ".[] | select(.head.sha == \"$SHA\" and .number != $PR) | .number")
+          [ -z "$twins" ] || gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f context=review-checks -f state=failure \
+            -f target_url="$RUN_URL" -f description="先頭のコミットが同じプルリクがほかにもある。片方を閉じて、もう一度動かす" --silent
+      - name: 調べられなかったときは、止めたままにする
+        if: failure() && steps.pr.outputs.sha
+        env:
+          SHA: ${{ steps.pr.outputs.sha }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f context=review-checks -f state=error \
+            -f target_url="$RUN_URL" -f description="調べられなかった。Details の記録を見て、もう一度動かす" --silent

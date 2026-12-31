@@ -118,13 +118,13 @@ PR番号を受け取る
 | 1 | GraphQL reviewThreads | 未解決インラインスレッド | isResolved判定 |
 | 2 | REST pulls/reviews | レビュー本文（body） | Nitpick等の抽出 |
 | 3 | REST pulls/comments | インラインコメント詳細 | path/line/diff_hunk |
-| 4 | REST issues/comments | PR全体コメント | Summary等（通常スキップ） |
+| 4 | REST issues/comments | PR全体コメント | まとめ欄の印・落ちた Pre-merge checks・上限の知らせ（要約の文はスキップ） |
 
 #### bot別コメント構造
 
 **詳細**: [references/bot_comment_patterns_ja.md](references/bot_comment_patterns_ja.md)
 
-- **CodeRabbit**: Actionable → インラインスレッド、Nitpick → Review body内`<details>`タグ、Summary → Issueコメント
+- **CodeRabbit**: Actionable → インラインスレッド、Nitpick → Review body内`<details>`タグ、Summary（危険度の印と Pre-merge checks を含む） → Issueコメント
 - **Copilot**: インラインコメント + suggestion形式
 - **その他**: 汎用パーサーで処理
 
@@ -143,7 +143,7 @@ PR番号を受け取る
 | `already-addressed` | 既にcommitで修正済み | スキップ |
 
 分類基準:
-- `type`が`praise`または`summary` → スキップ
+- `type`が`praise`または`summary` → スキップ（CodeRabbit のまとめ欄にある危険度の印、落ちた Pre-merge checks、上限で見ていない知らせは`summary`にせず、manual-required として報告する）
 - `type`が`question` → manual-required
 - `path`がnull → manual-required
 - セキュリティ/アーキテクチャに関する`critical`指摘 → manual-required
@@ -195,12 +195,21 @@ push後、botが再レビューを生成するまで待機する:
 
 ### Step 6: 完了判定
 
+リポジトリに `review-checks` があれば、CI の合否を見る前に、スレッドの無い指摘と印、CodeRabbit の返事（直ったという印「✅」が同時に付かなかったもの）への答えを書く。行の指摘は、CodeRabbit の返事を読んでから解決済みにする。直してあり、もう「✅」が付いていて返事が無い指摘には、返信しない。答えが無いと `review-checks` は落ちたままになる。
+
+- **書く時:** CodeRabbit が先頭のコミットを見終わった後（まとめ欄の最後に見たコミットが、先頭と同じ）。見直すたびに番号が変わるので、先に書いた答えは数えられない。Dependabot などの自動のプルリクは CodeRabbit が見ないので、人や AI がコミットを足していなければ、待たずに書く。
+- **書く所:** プルリクのコメント「## CodeRabbit の確認」。番号とひな形は、`review-checks` の印の「Details」から開いた記録にある。答えるものが無ければ書かない。ただし、スレッドを解決済みにしただけでは `review-checks` が動き直さない。解決済みにした後に、ほかに答えるものが無い時は、「## CodeRabbit の確認」とだけ書いたコメントを足して動かす。動き出さなければ、Actions の画面から番号を入れて動かす。新しい結果に答えるものが増えていれば、答えを書く。
+- **書く中身:** 直したものは、直したコミットを書く。危険度の印は、リンク先の理由を全部読み、「理由2件: 1つ目は直した（コミット …）、2つ目は…」の形で、件数と同じ数だけ書く。
+- **自動で書かないもの:** 直さない理由は利用者が決める。manual-required として報告し、理由をもらってから書く。直していない弱点の中身は書かず、「持ち主に直接伝えた」とする。
+- **書いた後:** `review-checks` がもう一度動くので、その結果を CI の合否に使う。Actions のジョブが成功していても、印は不合格のことがある。先頭のコミットに付いた `review-checks` の印が `success` かを見る。書き込める人の名義で書く（bot の名義の答えは数えられない）。
+
 以下のすべてを満たす場合にループ完了:
 
 1. GraphQL reviewThreadsで`isResolved: false`のスレッド = 0
 2. Review body内の未対応コメント = 0
-3. CIチェックが全てpass
+3. CIチェックが全てpass（CodeRabbit のチェックは、上限で見ていなくても通るので、まとめ欄で最新のコミットを見たかを確かめる）
 4. 新規レビューが検出されていない
+5. リポジトリに `review-checks` があれば、答えの要る指摘と印のすべてに答えた（1つも無ければ、この条件は見ない）
 
 ### Step 7: レポート出力
 

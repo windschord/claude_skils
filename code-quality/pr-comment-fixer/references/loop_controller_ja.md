@@ -108,6 +108,18 @@ gh pr checks {PR番号} --json name,state,conclusion \
 - `state: "completed"` かつ `conclusion: "failure"` → fail
 - `state: "pending"` or `state: "queued"` → 未完了（待機継続）
 
+`review-checks` は、Actions のジョブの結果でなく、先頭のコミットに付いた印で判定する。ジョブは、指摘が残っていても成功で終わる。
+
+```bash
+gh api --paginate 'repos/{owner}/{repo}/commits/{先頭のコミット}/status?per_page=100' \
+  --jq '.statuses[] | select(.context == "review-checks") | {state, description, target_url}'
+```
+
+- `state: "success"` → pass
+- `state: "pending"`、または何も出ない → 未完了（待機継続）。`review-checks` を入れるプルリク自身には付かないので、待たない
+- コマンドの失敗 → 印なしとは扱わず、もう一度調べる
+- `state: "failure"` または `state: "error"` → fail（`target_url` を開くと、残っている指摘が読める）
+
 ### 待機のタイムアウト
 
 `maxWaitSeconds`（デフォルト120秒）を超えた場合:
@@ -128,7 +140,10 @@ gh pr checks {PR番号} --json name,state,conclusion \
      （対応済み判定でalready-addressedになったものを除く）
   3. CIチェックが全て pass
   4. 新規レビューが検出されていない
+  5. review-checks があれば、答えの要る指摘と印のすべてに答えた
 ```
+
+5 の答えは、3 の合否を見る前に書く（書き方は SKILL.md の Step 6）。
 
 ### 判定フローチャート
 
@@ -154,6 +169,12 @@ gh pr checks {PR番号} --json name,state,conclusion \
   │     ├── 未解決スレッド = 0?
   │     │     ├── NO → ループ N+1 へ（maxLoops未到達なら）
   │     │     └── YES → 次の条件へ
+  │     │
+  │     ├── review-checks の答えが残っている?
+  │     │     ├── YES（CodeRabbit が先頭のコミットを見終わっていない） → 見終わるのを待つ。待ち時間を超えたら、レポートに記載 → 終了
+  │     │     ├── YES（見終わっている。人や AI がコミットを足していない自動のプルリクは、見るのを待たない） → 答えを書き、もう一度動くのを待つ（直さない理由が要るものは、レポートに記載 → 終了）
+  │     │     ├── NO（スレッドを解決済みにした後、印が動き直していない） → 「## CodeRabbit の確認」とだけ書いたコメントを足し（動き出さなければ、Actions の画面から番号を入れて動かす）、動き終わったら、この条件の先頭に戻って答えの残りを読み直す
+  │     │     └── NO → 次の条件へ
   │     │
   │     ├── CI全チェック pass?
   │     │     ├── NO → CI失敗をレポートに記載 → 終了
