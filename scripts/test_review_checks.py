@@ -470,19 +470,20 @@ pathlib.Path("status.json").write_text(json.dumps({{"state": "{outcome}", "descr
         """合格だけを「待ち」に変える。印が無い時は付けない（main に検査が無いと、消えずに残る）。"""
         for state, marks in (("success", ["pending"]), ("failure", []), (None, [])):
             statuses = [{"context": "review-checks", "state": state}] if state else []
-            files = {"/status": {"statuses": statuses}, "/pulls/7": {"head": {"sha": HEAD}}}
+            files = {"/status": {"statuses": statuses}, "/pulls/7": {"state": "open", "head": {"sha": HEAD}}}
             self.assertEqual(self.run_step("先頭のコミットを調べ、調べ終わるまで止めておく", files), marks, state)
 
     def test_mark_after_checking(self):
         checks = {"check-runs": {"check_runs": []}}
         same, others = ([{"number": n, "head": {"sha": sha}} for n, sha in pulls] for pulls in (((7, HEAD), (8, HEAD)), ((7, HEAD), (8, OLD))))
-        for outcome, pulls, workspace, marks in (
-            ("success", others, ROOT, ["success"]),
-            ("success", same, ROOT, ["success", "failure"]),
-            ("failure", same, ROOT, ["failure"]),
-            ("success", others, ROOT / "no-such-place", []),
+        for outcome, pulls, workspace, state, marks in (
+            ("success", others, ROOT, "open", ["success"]),
+            ("success", same, ROOT, "open", ["success", "failure"]),
+            ("failure", same, ROOT, "open", ["failure"]),
+            ("success", others, ROOT / "no-such-place", "open", []),
+            ("failure", others, ROOT, "closed", []),  # 閉じた後に、引き継いだプルリクの印を上書きしない
         ):
-            files = {**checks, "/pulls?state=open": pulls}
+            files = {**checks, "/pulls?state=open": pulls, "/pulls/7": {"state": state}}
             with self.subTest(outcome=outcome, marks=marks):
                 self.assertEqual(self.run_step("指摘・印・記録を集めて調べる", files, outcome, workspace), marks)
 

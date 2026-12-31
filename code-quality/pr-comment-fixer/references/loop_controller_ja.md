@@ -111,12 +111,13 @@ gh pr checks {PR番号} --json name,state,conclusion \
 `review-checks` は、Actions のジョブの結果でなく、先頭のコミットに付いた印で判定する。ジョブは、指摘が残っていても成功で終わる。
 
 ```bash
-gh api repos/{owner}/{repo}/commits/{先頭のコミット}/status \
+gh api --paginate 'repos/{owner}/{repo}/commits/{先頭のコミット}/status?per_page=100' \
   --jq '.statuses[] | select(.context == "review-checks") | {state, description, target_url}'
 ```
 
 - `state: "success"` → pass
 - `state: "pending"`、または何も出ない → 未完了（待機継続）
+- コマンドが失敗した → 印が無いことにせず、もう一度調べる
 - `state: "failure"` または `state: "error"` → fail（`target_url` を開くと、残っている指摘が読める）
 
 ### 待機のタイムアウト
@@ -172,7 +173,7 @@ gh api repos/{owner}/{repo}/commits/{先頭のコミット}/status \
   │     ├── review-checks の答えが残っている?
   │     │     ├── YES（CodeRabbit が先頭のコミットを見終わっていない） → 見終わるのを待つ。待ち時間を超えたら、レポートに記載 → 終了
   │     │     ├── YES（見終わっている。人や AI がコミットを足していない自動のプルリクは、見るのを待たない） → 答えを書き、もう一度動くのを待つ（直さない理由が要るものは、レポートに記載 → 終了）
-  │     │     ├── NO（スレッドを解決済みにした後、印が動き直していない） → 「## CodeRabbit の確認」とだけ書いたコメントを足し、もう一度動くのを待つ
+  │     │     ├── NO（スレッドを解決済みにした後、印が動き直していない） → 「## CodeRabbit の確認」とだけ書いたコメントを足し（動き出さなければ、Actions の画面から番号を入れて動かす）、動き終わったら、この条件の先頭に戻って答えの残りを読み直す
   │     │     └── NO → 次の条件へ
   │     │
   │     ├── CI全チェック pass?

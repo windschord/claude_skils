@@ -57,10 +57,11 @@ jobs:
         run: |
           [[ "$PR" =~ ^[0-9]+$ ]] || { echo "::error::プルリクの番号ではありません"; exit 1; }
           gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" > "$RUNNER_TEMP/pr.json"
+          [ "$(jq -r .state "$RUNNER_TEMP/pr.json")" = open ] || { echo "::error::開いているプルリクではありません"; exit 1; }
           sha=$(jq -er .head.sha "$RUNNER_TEMP/pr.json")
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           # 前の結果が合格の時だけ「待ち」にする（ほかの印は、もうマージを止めている。印が無い時も、必須なら止まる）
-          now=$(gh api "repos/$GITHUB_REPOSITORY/commits/$sha/status" --jq '[.statuses[] | select(.context == "review-checks") | .state][0] // "none"')
+          now=$(gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$sha/status?per_page=100" --jq '.statuses[] | select(.context == "review-checks") | .state')
           if [ "$now" = success ]; then
             gh api "repos/$GITHUB_REPOSITORY/statuses/$sha" -f context=review-checks -f state=pending -f target_url="$RUN_URL" -f description="調べているところ" --silent
           fi
@@ -106,6 +107,9 @@ jobs:
           python3 -I "$GITHUB_WORKSPACE/scripts/review_checks.py" --pr pr.json --reviews reviews.json --comments comments.json \
             --threads threads.json --commits commits.json --checks checks.json --pulls pulls.json --permissions permissions.json --report report.md --status status.json
           cat report.md >> "$GITHUB_STEP_SUMMARY"
+          # 調べている間に閉じられていれば、印を付けない（同じコミットを引き継いだ別のプルリクの印を、上書きしない）
+          still=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .state)
+          [ "$still" = open ] || { echo "::notice::調べている間に、プルリクが閉じられた"; exit 0; }
           gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f context=review-checks -f state="$(jq -er .state status.json)" \
             -f target_url="$RUN_URL" -f description="$(jq -er .description status.json)" --silent
           # 調べている間に、同じコミットのプルリクが開かれていれば取り消す
