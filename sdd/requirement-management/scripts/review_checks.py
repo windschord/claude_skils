@@ -11,7 +11,8 @@ threads は GraphQL の reviewThreads を同じ形で取ったもの、checks �
 見る場所:
   1. 行の指摘（スレッド）。解決済みになっているか。1つのスレッドに指摘が2つ以上あれば、確認の記録も要る
   2. レビュー本文だけにある指摘（Architecture Findings、Outside diff、Nitpick、Additional comments）
-  3. まとめ欄の印（Merge Risk、Security / Architecture risk）と、落ちた Pre-merge checks
+  3. まとめ欄の印（Merge Risk、Security / Architecture risk）と、落ちた Pre-merge checks。印の理由の全文は
+     リンク先の画面にしか無く、機械では読めないので、読んだ理由の件数と、1つずつの答えを記録に求める
   4. 最新のコミットを CodeRabbit が見たか（無料枠の上限、見送り、失敗）
 2と3には GitHub の「解決済み」が無いので、プルリクのコメント「## CodeRabbit の確認」に、番号ごとの答えを書く。
 
@@ -54,6 +55,8 @@ SECURITY_RISK = re.compile(r"\*\*(?:Security architecture|Architecture) risk:\*\
 SECURITY_BADGE = re.compile(r"security-risk-v1/(\d)")
 FINDING = re.compile(r"^- \*\*(\w+) · [^*\n]*\*\*(.*)$", re.M)
 PREMERGE = re.compile(r"^\|\s*!\[(?!Passed\])(\w+)\]\([^)]*\)(?:&nbsp;)?\s*([^|]*?)\s*\|(.*)\|\s*$", re.M)
+LINK = re.compile(r"https://app\.coderabbit\.ai/change-stack/[\w./-]+(?:\?[\w.=&;%-]*)?")
+REASONS = re.compile(r"理由\s*(\d+)\s*件\s*[:：]\s*\S")
 ANSWER = re.compile(r"^\s*[-*]\s+`([0-9a-f]{8})`(?:\s*（[^）]*）)?\s*[:：]\s*(.*)$")
 
 
@@ -74,6 +77,9 @@ def snippet(text: str, size: int = 90) -> str:
     """報告に載せる短い文。CI への命令や表の崩れになる文字は落とす。"""
     text = re.sub(r"[<>|`\[\]*\\]", "", text).replace("::", ":")
     return text[:size] + ("…" if len(text) > size else "")
+
+
+RISK = "まとめ欄・印・"
 
 
 def level_of(text: str) -> str:
@@ -112,11 +118,13 @@ def body_items(review: dict) -> dict[str, str]:
     return found
 
 
-def risk_item(name: str, level: str, text: str, covered: str) -> dict[str, str]:
+def risk_item(name: str, focus: str, level: str, text: str, body: str, covered: str) -> dict[str, str]:
     """危険度の印。見直しのたびに答え直してもらうため、番号に、印を付けた時のコミットを混ぜる。"""
     if level == "Minimal":
         return {}
-    return {make_id(name, level, text, covered): f"まとめ欄・{name}: {level}。{text or '理由は CodeRabbit の画面にだけある（印から開く）'}"}
+    links = [html.unescape(link) for link in LINK.findall(body)]
+    best = max(links, key=lambda link: (f"cs_focus={focus}" in link, "/overview" in link), default="（リンクなし）")
+    return {make_id(name, level, text, covered): f"{RISK}{name}: {level}。理由の全文 {best} 。{text}"}
 
 
 def covered_commit(body: str) -> str:
@@ -139,13 +147,13 @@ def summary_items(body: str) -> dict[str, str]:
     badge = MERGE_BADGE.search(body)
     if merge or badge:
         lines = [line for line in re.sub(r"<!--.*?-->", "", between(body, "final_review_risk"), flags=re.S).splitlines() if "View Merge Risk details" not in line]
-        found.update(risk_item("Merge Risk", level_of(merge[1]) if merge else LEVELS.get(badge[1], "不明"), plain("\n".join(lines)), covered))
+        found.update(risk_item("Merge Risk", "merge-risk", level_of(merge[1]) if merge else LEVELS.get(badge[1], "不明"), plain("\n".join(lines)), body, covered))
     findings = [(severity, plain(re.sub(r"\[Earlier review\]\([^)]*\)", "", text)).removeprefix("[").removesuffix("]")) for severity, text in FINDING.findall(body)]
     security = SECURITY_RISK.search(body)
     badge = SECURITY_BADGE.search(body)
     if security or badge:
-        found.update(risk_item("Security / Architecture risk", level_of(security[1]) if security else LEVELS.get(badge[1], "不明"),
-                               plain(between(body, "architecture_review")), covered))
+        found.update(risk_item("Security / Architecture risk", "security-architecture", level_of(security[1]) if security else LEVELS.get(badge[1], "不明"),
+                               plain(between(body, "architecture_review")), body, covered))
     for severity, text in findings:
         found[make_id(text)] = f"まとめ欄・Architecture・{severity}: {text}"
     for kind, name, text in PREMERGE.findall(body):
@@ -221,7 +229,8 @@ def evaluate(pr: dict, reviews: list[dict], comments: list[dict], threads: list[
         items[make_id("inline", str(listed), str(posted))] = f"行の指摘の数が合わない: レビュー本文には{listed}件、付いているスレッドには{posted}件。レビュー本文の一覧と見比べる"
     open_threads = [t for t in threads if not t["isResolved"]]
     done = answers(comments)
-    left = {key: text for key, text in items.items() if key not in done}
+    # 印は、リンク先の理由を読んだことが分かる答えだけを数える（件数が無ければ、読まずに答えたのと見分けられない）
+    left = {key: text for key, text in items.items() if key not in done or text.startswith(RISK) and not REASONS.search(done[key])}
 
     total = len(threads) + len(items)
     remaining = len(open_threads) + len(left)
@@ -243,6 +252,8 @@ def evaluate(pr: dict, reviews: list[dict], comments: list[dict], threads: list[
         steps.append("行の指摘を直すか、直さない理由を返信して、スレッドを解決済みにする")
     if left:
         steps.append(f"下のひな形をプルリクのコメントに書き、番号ごとに、直したコミットか直さない理由を書く（見出しは「## {RECORD}」のまま）")
+    if any(text.startswith(RISK) for text in left.values()):
+        steps.append("危険度の印は、理由の全文のリンクをブラウザで開き、「See details」を押して全部読む。答えは「理由3件: 1つ目は直した（コミット…）、2つ目は…」の形で、件数と1つずつの扱いを書く。開けない時は、マージせずに持ち主へ知らせる")
     if open_threads and not left:
         steps.append(f"解決済みにしただけでは検査が動かないので、「## {RECORD}」とだけ書いたコメントを足すか、この検査を手で動かす")
     if state == "failure" and pr["draft"]:
@@ -261,9 +272,9 @@ def evaluate(pr: dict, reviews: list[dict], comments: list[dict], threads: list[
             title = re.search(r"^\*\*(?!<)([^*\n]+)\*\*\s*$", first["body"], re.M)
             report.append(f"- {snippet(thread['path'], 120)}: {snippet(title[1] if title else plain(first['body']))} {first['url']}")
     if left:
-        report += ["", "## 答えがまだ無い指摘と印", "", *(f"- {key} {snippet(text, 200)}" for key, text in left.items()),
+        report += ["", "## 答えがまだ無い指摘と印", "", *(f"- {key} {snippet(text, 420)}" for key, text in left.items()),
                    "", "## コメントのひな形", "", "```markdown", f"## {RECORD}", "",
-                   *(f"- `{key}`（{snippet(text.split(':')[0], 60)}）: " for key, text in left.items()), "```"]
+                   *(f"- `{key}`（{snippet(text.split(':')[0], 60)}）: {'理由 件: ' if text.startswith(RISK) else ''}" for key, text in left.items()), "```"]
     description = f"{why}。{counts}" if why else counts
     return {"state": state, "description": description[:140], "sha": head}, "\n".join(report) + "\n"
 

@@ -71,10 +71,10 @@ def evaluate(pr=None, reviews=(), comments=(), threads=(), commits=(), checks=()
     return rc.evaluate(pr or pull(), list(reviews), list(comments), list(threads), list(commits), list(checks))
 
 
-def record(report, answer="直した（コミット abc1234）"):
+def record(report, answer="直した（コミット abc1234）", reasons="理由1件: 直した（コミット abc1234）"):
     """報告のひな形を、そのまま埋めたもの。"""
     template = re.search(r"```markdown\n(.*?)```", report, re.S)[1]
-    return template.replace("）: ", f"）: {answer}")
+    return template.replace("）: 理由 件: ", f"）: {reasons}").replace("）: \n", f"）: {answer}\n")
 
 
 class Seen(unittest.TestCase):
@@ -209,6 +209,18 @@ class Record(unittest.TestCase):
     def test_empty_or_vague_answers_do_not_count(self):
         for answer in ("", "確認済み", "対応しました", "OK", "はい、問題ありません"):
             self.assertEqual(self.state(comment(record(self.report, answer))), "failure", answer)
+
+    def test_marks_need_the_reasons_behind_the_link(self):
+        """loupedeck-standalone の102番: 印の理由はリンク先の画面にだけあり、GitHub には出ていなかった。"""
+        for reasons in ("直した（コミット abc1234）", "理由 件: 直した（コミット abc1234）", "理由2件", "理由を読んだ: 問題は残っていない"):
+            self.assertEqual(self.state(comment(record(self.report, reasons=reasons))), "failure", reasons)
+        self.assertEqual(self.state(comment(record(self.report, reasons="理由 2 件：1つ目は直した（コミット abc1234）、2つ目は起きない"))), "success")
+        link = "https://app.coderabbit.ai/change-stack/a/b/pull/1/commits/c/runs/d/overview?scope=x&amp;cs_focus="
+        body = summary("Moderate", extra=f'<a href="{link}merge-risk"><a href="{link}security-architecture.e"><img src="https://x/security-risk-v1/4.svg">')
+        report = evaluate(comments=[body])[1]
+        self.assertIn("Merge Risk: Moderate。理由の全文 https://app.coderabbit.ai/change-stack/a/b/pull/1/commits/c/runs/d/overview?scope=x&cs_focus=merge-risk", report)
+        self.assertIn("High。理由の全文 https://app.coderabbit.ai/change-stack/a/b/pull/1/commits/c/runs/d/overview?scope=x&cs_focus=security-architecture.e", report)
+        self.assertIn("See details", report)
 
     def test_every_number_needs_an_answer(self):
         lines = record(self.report).splitlines()
