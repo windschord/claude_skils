@@ -59,7 +59,7 @@ squashマージのコミットメッセージ（PRタイトル）が種別を決
 2. `main` にマージすると、release-please がリリース用PR（ブランチ `release-please--*`）を作り、更新し続ける。
 3. リリース用PRは `GITHUB_TOKEN` で作られ・更新されるので、品質ゲート・ビルドやテスト・`human-review-gate` の実行は承認待ちとして作られ、自動では動かない（`human-review --check` は、未確認・確認者なし・期限切れ・日付不正・要再確認・確認者不正があれば失敗する）。リリース用PRの画面で、書き込み権限のある人が「Approve workflows to run」を押すと動く。Actions 画面の「Run workflow」（`workflow_dispatch`）のチェックは必須チェックとして数えられないので、その代わりにはならない。マージする直前に、次のとおり CI を動かす。
    - 先に、`main` の先頭のコミットで release-please の実行が成功して終わっていることを確かめる（push 直後は一覧にまだ出ず、1つ前の実行を見てしまうことがあるので、実行のコミットと `main` の先頭の一致も見る。失敗した実行のあとでは、直近のコミットがリリース用PRに反映されていない）。実行中にリリース用PRを操作すると、release-please がリリース用PRを作り直したり、取り込みを上書きしたりする。PRが二重になったら、古い方は閉じたままにして、新しい方でこの手順をやり直す。
-   - リリース用PRが `main` に追いついていなければ、`gh pr update-branch <番号>` で取り込む（人の操作なので、これで CI が動く）。`docs:` だけのマージでは release-please がリリース用PRを更新しないことがあるので、確認記録を直したあとはこれで取り込む。
+   - リリース用PRが `main` に追いついていなければ、`gh pr update-branch <番号>` で取り込む（人の操作なので、これで CI が動く）。`docs:` だけのマージでは release-please がリリース用PRを更新しないことがあるので、確認記録を直したあとはこれで取り込む。`review-checks` を置いたリポジトリでは、取り込んだあとは CodeRabbit が見るのを待つので、リリース用PRに `@coderabbitai review` とコメントする。
    - 追いついていて CI が動いていなければ、人がリリース用PRの画面で「Approve workflows to run」を押す（承認待ちの実行がまとめて動く）。
    - `review-checks` を必須にしている場合は、リリース用PRに何かコメントを1つ書くか、Actions の画面から番号を入れて `review-checks` を動かす（「Approve workflows to run」では動かない）。release-please がリリース用PRを更新するたびに行う。
    - 必須チェックがすべて通り、まだ `main` に追いついていることを確かめてからマージする。release-please がリリース用PRを更新したら、新しいコミットのCIはまた承認待ちになるので、もう一度「Approve workflows to run」を押す。

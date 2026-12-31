@@ -123,7 +123,10 @@ class Seen(unittest.TestCase):
 
     def test_automated_pull_does_not_wait_but_findings_count(self):
         bot, own, merge = pull(author="dependabot[bot]"), commit("dependabot[bot]"), commit("someone", 2)
-        self.assertEqual(evaluate(bot, commits=[own, merge])[0]["state"], "success")
+        self.assertEqual(evaluate(bot, commits=[own])[0]["state"], "success")
+        # 人のマージは、GitHub の画面で競合を直して新しい内容を書いたものかもしれない
+        self.assertEqual(evaluate(bot, commits=[own, merge])[0]["state"], "pending")
+        self.assertEqual(evaluate(bot, commits=[own, commit("dependabot[bot]", 2)])[0]["state"], "success")
         self.assertEqual(evaluate(bot, commits=[own], threads=[thread(False)])[0]["state"], "failure")
         # oci-cache の55番と同じ形: 自動のプルリクに、AI がコードを足した
         for added in ([own, commit("claude")], [own, commit(None)], [],

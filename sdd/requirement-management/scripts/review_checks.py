@@ -250,14 +250,15 @@ def accepted(first: dict, last: dict) -> bool:
 
 
 def automated(pr: dict, commits: list[dict]) -> bool:
-    """自動のプルリクで、人や AI がコードを足していないもの。GitHub の画面で main を取り込んだだけのマージは数えない。
+    """自動のプルリクで、人や AI がコードを足していないもの。人のマージが1つでもあれば数えない。
+    GitHub の画面で競合を直すと新しい内容を書けるが、main を取り込んだだけのマージと、記録の上では見分けられない。
 
     手元で書き換えたコミットや手元のマージは、作者が bot のままでも committer が変わるので、待つほうに入れる。
     API はコミットを250個までしか返さないので、全部を見られなかった時も待つほうに入れる。
     """
     if len(commits) != pr["commits"]:
         return False
-    names = [(c["author"] or {}).get("login") for c in commits if len(c["parents"]) < 2]
+    names = [(c["author"] or {}).get("login") for c in commits]
     made_by = [(c["committer"] or {}).get("login") for c in commits]
     return (pr["user"]["login"] in AUTOMATED_AUTHORS and bool(names) and all(name in AUTOMATED_AUTHORS for name in names)
             and all(name in [*AUTOMATED_AUTHORS, "web-flow"] for name in made_by))
