@@ -3,9 +3,9 @@
 
 使い方（CI からは ci_review_checks_template.yml が呼ぶ）:
   python3 -I scripts/review_checks.py --pr pr.json --reviews reviews.json --comments comments.json \\
-      --threads threads.json --checks checks.json --report report.md --status status.json
+      --threads threads.json --commits commits.json --checks checks.json --report report.md --status status.json
 
-渡すのは GitHub の API の応答。reviews・comments は `gh api --paginate --slurp` の形（ページの配列）、
+渡すのは GitHub の API の応答。reviews・comments・commits は `gh api --paginate --slurp` の形（ページの配列）、
 threads は GraphQL の reviewThreads を同じ形で取ったもの、checks は先頭のコミットの check-runs。
 
 見る場所:
@@ -40,9 +40,12 @@ LEVELS = {"1": "Minimal", "2": "Low", "3": "Moderate", "4": "High", "5": "Critic
 SUMMARY = "summarize by coderabbit.ai"
 LAYOUT = "<!-- actionable-findings-layout:v1 -->"
 SECTIONS = {"Inline Comments", "Architecture Findings"}
+GROUPS = {"Critical", "Major", "Minor", "Trivial", "Additional comments", "Nitpick", "Outside diff", "Architecture context"}
 FENCED = re.compile(r"^(`{3,}|~{3,})[^\n]*\n.*?^\1[ \t]*$", re.S | re.M)
 ROW = re.compile(r"<!-- actionable-architecture-row:start -->(.*?)<!-- actionable-architecture-row:end -->", re.S)
 MARKER = re.compile(r"<!-- cr-comment:v1:([0-9a-f]+) -->")
+INLINE = re.compile(r"<!-- actionable-inline:[0-9a-f]+ -->")
+ANY_GROUP = re.compile(r'<summary>(?:(?!</summary>).)*alt="([^"]+)"(?:(?!</summary>).)*?·\s*\d+\s*</summary>', re.S)
 GROUP = re.compile(r'<summary>(?:(?!</summary>).)*alt="(Additional comments|Nitpick|Outside diff)"(?:(?!</summary>).)*?·\s*(\d+)\s*</summary>', re.S)
 COVERAGE = re.compile(r"<!-- final_review_risk_coverage:(\{.*?\}) -->")
 MERGE_RISK = re.compile(r"\*\*Merge Risk:\*\*\s*\*\*([^*\n]+)\*\*")
@@ -101,6 +104,7 @@ def body_items(review: dict) -> dict[str, str]:
         found[marker[1][:8]] = f"レビュー本文・{head[-1][1] if head else '不明'}: {plain(body[begin:marker.start()])}"
         start = marker.end()
     known = (LAYOUT in body and set(re.findall(r"^#### +(.+?)\s*$", body, re.M)) <= SECTIONS
+             and set(ANY_GROUP.findall(body)) <= GROUPS
              and sum(int(g[2]) for g in groups) == len(markers)
              and (rows or "#### Architecture Findings" not in body))
     if not known:
@@ -108,37 +112,45 @@ def body_items(review: dict) -> dict[str, str]:
     return found
 
 
-def risk_item(name: str, level: str, text: str) -> dict[str, str]:
+def risk_item(name: str, level: str, text: str, covered: str) -> dict[str, str]:
+    """危険度の印。見直しのたびに答え直してもらうため、番号に、印を付けた時のコミットを混ぜる。"""
     if level == "Minimal":
         return {}
-    return {make_id(name, level, text): f"まとめ欄・{name}: {level}。{text or '理由は CodeRabbit の画面にだけある（印から開く）'}"}
+    return {make_id(name, level, text, covered): f"まとめ欄・{name}: {level}。{text or '理由は CodeRabbit の画面にだけある（印から開く）'}"}
+
+
+def covered_commit(body: str) -> str:
+    """CodeRabbit が最後に見たコミット。分からなければ空。"""
+    match = COVERAGE.search(body)
+    data = json.loads(match[1]) if match else {}
+    return data.get("coveredCommitId") or "" if data.get("kind") == "reviewed" else ""
+
+
+def between(body: str, name: str) -> str:
+    """<!-- name_start --> から <!-- name_end --> までの文。無ければ空。"""
+    match = re.search(rf"<!-- {name}_start -->(.*?)<!-- {name}_end -->", body, re.S)
+    return match[1] if match else ""
 
 
 def summary_items(body: str) -> dict[str, str]:
     found: dict[str, str] = {}
+    covered = covered_commit(body)
     merge = MERGE_RISK.search(body)
     badge = MERGE_BADGE.search(body)
     if merge or badge:
-        part = body[body.find("<!-- final_review_risk_start -->"):body.find("<!-- final_review_risk_end -->")]
-        lines = [line for line in re.sub(r"<!--.*?-->", "", part, flags=re.S).splitlines() if "View Merge Risk details" not in line]
-        found.update(risk_item("Merge Risk", level_of(merge[1]) if merge else LEVELS.get(badge[1], "不明"), plain("\n".join(lines))))
+        lines = [line for line in re.sub(r"<!--.*?-->", "", between(body, "final_review_risk"), flags=re.S).splitlines() if "View Merge Risk details" not in line]
+        found.update(risk_item("Merge Risk", level_of(merge[1]) if merge else LEVELS.get(badge[1], "不明"), plain("\n".join(lines)), covered))
     findings = [(severity, plain(re.sub(r"\[Earlier review\]\([^)]*\)", "", text)).removeprefix("[").removesuffix("]")) for severity, text in FINDING.findall(body)]
     security = SECURITY_RISK.search(body)
     badge = SECURITY_BADGE.search(body)
     if security or badge:
         found.update(risk_item("Security / Architecture risk", level_of(security[1]) if security else LEVELS.get(badge[1], "不明"),
-                               f"指摘{len(findings)}件（下にあれば、そちらにも答える）" if findings else ""))
+                               plain(between(body, "architecture_review")), covered))
     for severity, text in findings:
         found[make_id(text)] = f"まとめ欄・Architecture・{severity}: {text}"
     for kind, name, text in PREMERGE.findall(body):
-        found[make_id("pre-merge", name, plain(text))] = f"まとめ欄・Pre-merge checks・{kind}: {plain(name)}。{plain(text)}"
+        found[make_id("pre-merge", name, plain(text), covered)] = f"まとめ欄・Pre-merge checks・{kind}: {plain(name)}。{plain(text)}"
     return found
-
-
-def coverage(body: str, head: str) -> bool:
-    match = COVERAGE.search(body)
-    data = json.loads(match[1]) if match else {}
-    return data.get("kind") == "reviewed" and data.get("coveredCommitId") == head
 
 
 def unseen_reason(body: str, checks: list[dict]) -> tuple[str, str, str]:
@@ -146,7 +158,7 @@ def unseen_reason(body: str, checks: list[dict]) -> tuple[str, str, str]:
     check = checks[0] if checks else None
     title = snippet(plain(((check or {}).get("output") or {}).get("title") or ""), 60)
     if check and check["status"] != "completed":
-        return "pending", "CodeRabbit が最新の変更を見ているところ", "終わると、この検査がもう一度動く。何もしなくてよい"
+        return "pending", "CodeRabbit が最新の変更を見ているところ", "終わると、この検査がもう一度動く。10分ほど待っても変わらない時は、プルリクに何かコメントを書くか、この検査を手で動かす"
     if "rate limited" in title.lower() or "## Review limit reached" in body:
         wait = re.search(r"Next included review available in ([^.*\n]{1,40})", body)
         when = f"（まとめ欄の表示では、あと {snippet(wait[1], 40)}）" if wait else ""
@@ -175,7 +187,18 @@ def answers(comments: list[dict]) -> dict[str, str]:
     return result
 
 
-def evaluate(pr: dict, reviews: list[dict], comments: list[dict], threads: list[dict], checks: list[dict]) -> tuple[dict, str]:
+def automated(pr: dict, commits: list[dict]) -> bool:
+    """自動のプルリクで、人や AI がコードを足していないもの。GitHub の画面で main を取り込んだだけのマージは数えない。
+
+    手元で書き換えたコミットや手元のマージは、作者が bot のままでも committer が変わるので、待つほうに入れる。
+    """
+    names = [(c["author"] or {}).get("login") for c in commits if len(c["parents"]) < 2]
+    made_by = [(c["committer"] or {}).get("login") for c in commits]
+    return (pr["user"]["login"] in AUTOMATED_AUTHORS and bool(names) and all(name in AUTOMATED_AUTHORS for name in names)
+            and all(name in [*AUTOMATED_AUTHORS, "web-flow"] for name in made_by))
+
+
+def evaluate(pr: dict, reviews: list[dict], comments: list[dict], threads: list[dict], commits: list[dict], checks: list[dict]) -> tuple[dict, str]:
     head = pr["head"]["sha"]
     summary = next((c["body"].replace("\r\n", "\n") for c in reversed(comments) if by_bot(c) and SUMMARY in c["body"]), "")
     checks = [c for c in checks if c["app"]["slug"] == BOT]
@@ -185,11 +208,17 @@ def evaluate(pr: dict, reviews: list[dict], comments: list[dict], threads: list[
             items.update(body_items(review))
     for key, text in summary_items(summary).items():
         items.setdefault(key, text)
+    posted = 0
     for thread in threads:
         first = thread["comments"]["nodes"][0]
-        ids = MARKER.findall(first["body"])
-        if first["author"] and first["author"]["login"] == BOT and len(ids) > 1:
-            items[make_id("thread", *ids)] = f"行の指摘・1つのスレッドに指摘が{len(ids)}件: {first['url']}"
+        if first["author"] and first["author"]["login"] == BOT:
+            ids = MARKER.findall(first["body"])
+            posted += len(ids)
+            if len(ids) > 1:
+                items[make_id("thread", *ids)] = f"行の指摘・1つのスレッドに指摘が{len(ids)}件: {first['url']}"
+    listed = sum(len(INLINE.findall(review["body"] or "")) for review in reviews if by_bot(review))
+    if listed > posted:
+        items[make_id("inline", str(listed), str(posted))] = f"行の指摘の数が合わない: レビュー本文には{listed}件、付いているスレッドには{posted}件。レビュー本文の一覧と見比べる"
     open_threads = [t for t in threads if not t["isResolved"]]
     done = answers(comments)
     left = {key: text for key, text in items.items() if key not in done}
@@ -197,9 +226,10 @@ def evaluate(pr: dict, reviews: list[dict], comments: list[dict], threads: list[
     total = len(threads) + len(items)
     remaining = len(open_threads) + len(left)
     counts = f"見つかった{total}件、対応{total - remaining}件、残り{remaining}件"
-    seen = coverage(summary, head)
-    # 自動の依存更新などは、CodeRabbit が見ない決まりなので待たない。指摘があれば、ほかと同じく確かめる
-    exempt = pr["user"]["login"] in AUTOMATED_AUTHORS
+    running = any(c["status"] != "completed" for c in checks)
+    seen = covered_commit(summary) == head and not running  # 同じコミットを見直している間は、前の結果で通さない
+    # CodeRabbit は bot のプルリクを見ないので待たない。指摘があれば、ほかと同じく確かめる
+    exempt = automated(pr, commits) and not running
     steps: list[str] = []
     if seen and not (MERGE_RISK.search(summary) or MERGE_BADGE.search(summary)):
         state, why = "failure", "まとめ欄の印を読めない（CodeRabbit の書き方が変わったおそれ）"
@@ -244,7 +274,7 @@ def pages(path: str) -> list[dict]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="CodeRabbit の指摘と印が、全部確かめられているかを調べる")
-    for name in ("pr", "reviews", "comments", "threads", "checks"):
+    for name in ("pr", "reviews", "comments", "threads", "commits", "checks"):
         parser.add_argument(f"--{name}", required=True, help="GitHub の API の応答")
     parser.add_argument("--report", required=True, help="人が読む結果の書き出し先（Markdown）")
     parser.add_argument("--status", required=True, help="コミットに付ける印の書き出し先（JSON）")
@@ -254,7 +284,7 @@ def main(argv: list[str] | None = None) -> int:
         threads = [node for page in json.loads(Path(args.threads).read_text(encoding="utf-8"))
                    for node in page["data"]["repository"]["pullRequest"]["reviewThreads"]["nodes"]]
         checks = json.loads(Path(args.checks).read_text(encoding="utf-8"))["check_runs"]
-        status, report = evaluate(pr, pages(args.reviews), pages(args.comments), threads, checks)
+        status, report = evaluate(pr, pages(args.reviews), pages(args.comments), threads, pages(args.commits), checks)
         Path(args.report).write_text(report, encoding="utf-8")
         Path(args.status).write_text(json.dumps(status, ensure_ascii=False), encoding="utf-8")
     except (OSError, ValueError, KeyError, TypeError, IndexError) as error:

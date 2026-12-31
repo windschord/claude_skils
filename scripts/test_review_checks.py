@@ -63,8 +63,12 @@ def thread(resolved, body="**直してください。**\n\n<!-- cr-comment:v1:aa
     return {"isResolved": resolved, "path": "src/a.py", "comments": {"nodes": [{"author": {"login": login}, "body": body, "url": "https://example.com/pull/1#t"}]}}
 
 
-def evaluate(pr=None, reviews=(), comments=(), threads=(), checks=()):
-    return rc.evaluate(pr or pull(), list(reviews), list(comments), list(threads), list(checks))
+def commit(login, parents=1, committer="web-flow"):
+    return {"author": login and {"login": login}, "committer": committer and {"login": committer}, "parents": [{}] * parents}
+
+
+def evaluate(pr=None, reviews=(), comments=(), threads=(), commits=(), checks=()):
+    return rc.evaluate(pr or pull(), list(reviews), list(comments), list(threads), list(commits), list(checks))
 
 
 def record(report, answer="直した（コミット abc1234）"):
@@ -108,10 +112,19 @@ class Seen(unittest.TestCase):
         self.assertEqual(evaluate(comments=[fake])[0]["state"], "pending")
 
     def test_automated_pull_does_not_wait_but_findings_count(self):
-        bot = pull(author="dependabot[bot]")
-        self.assertEqual(evaluate(bot)[0]["state"], "success")
-        self.assertEqual(evaluate(bot, threads=[thread(False)])[0]["state"], "failure")
-        self.assertEqual(evaluate(pull(author="claude[bot]"))[0]["state"], "pending")
+        bot, own, merge = pull(author="dependabot[bot]"), commit("dependabot[bot]"), commit("someone", 2)
+        self.assertEqual(evaluate(bot, commits=[own, merge])[0]["state"], "success")
+        self.assertEqual(evaluate(bot, commits=[own], threads=[thread(False)])[0]["state"], "failure")
+        # oci-cache の55番と同じ形: 自動のプルリクに、AI がコードを足した
+        for added in ([own, commit("claude")], [own, commit(None)], [],
+                      [commit("dependabot[bot]", committer="claude")], [own, commit("claude", 2, "claude")], [commit("dependabot[bot]", committer=None)]):
+            self.assertEqual(evaluate(bot, commits=added)[0]["state"], "pending")
+        self.assertEqual(evaluate(pull(author="claude[bot]"), commits=[own])[0]["state"], "pending")
+
+    def test_reviewing_the_same_commit_again_waits(self):
+        running = {**LIMIT, "status": "in_progress", "output": {"title": None}}
+        self.assertEqual(evaluate(comments=[summary()], checks=[running])[0]["state"], "pending")
+        self.assertEqual(evaluate(pull(author="dependabot[bot]"), commits=[commit("dependabot[bot]")], checks=[running])[0]["state"], "pending")
 
     def test_draft_is_never_red(self):
         self.assertEqual(evaluate(pull(draft=True), comments=[summary("High")])[0]["state"], "pending")
@@ -140,6 +153,17 @@ class Findings(unittest.TestCase):
         self.assertIn("risk: High", report)
         self.assertEqual(self.left(comments=[summary(extra='<img src="https://x/security-risk-v1/1.svg">')])[0], 0)
         self.assertEqual(self.left(comments=[summary(extra='<img src="https://x/security-risk-v1/9.svg">')])[0], 1)
+        only_badge = summary(merge=None, extra='<img src="https://x/merge-pair-v1/3.svg">')
+        self.assertEqual(self.left(comments=[only_badge])[0], 1)
+        reason = "**Architecture risk:** **Low** · up to `x`\n<!-- architecture_review_start -->設計の心配の文<!-- architecture_review_end -->"
+        self.assertIn("設計の心配の文", self.left(comments=[summary(extra=reason)])[1])
+
+    def test_inline_findings_without_threads(self):
+        listed = "#### Inline Comments\n" + "<li>a<!-- actionable-inline:0a --></li>" * 2
+        self.assertEqual(self.left(reviews=[review(listed)], threads=[thread(True)])[0], 1)
+        self.assertEqual(self.left(reviews=[review(listed)], threads=[thread(True)] * 2)[0], 0)
+        both = thread(True, "<!-- cr-comment:v1:aa --><!-- cr-comment:v1:bb -->")
+        self.assertEqual(self.left(reviews=[review(listed)], threads=[both])[0], 1)  # 1つのスレッドに2件ある分だけ
 
     def test_pre_merge_checks(self):
         rows = "| ![Passed](u)&nbsp;Title check | よい |\n| ![Warning](u)&nbsp;Docs | 足りない |\n| ![Error](u)&nbsp;Scope | 混ざっている |\n| ![Inconclusive](u)&nbsp;Issues | 分からない |"
@@ -159,11 +183,14 @@ class Findings(unittest.TestCase):
         self.assertEqual(self.left(comments=[summary(extra=extra)], reviews=[review("#### Architecture Findings\n" + row(text))] * 2)[0], 2)  # 印と指摘
 
     def test_unknown_layout_is_reported_as_a_whole(self):
-        for one in (review("本文", layout=False), review("#### New Section\n- 指摘"), review(group("Nitpick", "a").replace("· 1", "· 2")), review("#### Architecture Findings\n- 別の書き方")):
+        for one in (review("本文", layout=False), review("#### New Section\n- 指摘"), review(group("Nitpick", "a").replace("· 1", "· 2")), review(group("Failed to post", "a").replace("cr-comment", "other")), review("#### Architecture Findings\n- 別の書き方")):
             count, report = self.left(reviews=[one])
             self.assertGreaterEqual(count, 1)
             self.assertIn("全部読む", report)
             self.assertIn("https://example.com/r7", report)
+        two = [{**review("本文", layout=False), "id": n} for n in (1, 2)]  # 1つの答えで、別のレビューまで済んだことにしない
+        self.assertEqual(self.left(reviews=two)[0], 2)
+        self.assertEqual(self.left(reviews=[review("```\n" + row("例として書かれた形") + "\n```")])[0], 0)
         self.assertEqual(self.left(reviews=[review("x", login="someone"), {**review(""), "body": ""}, {**review(""), "body": None}])[0], 0)
 
 
@@ -202,6 +229,14 @@ class Record(unittest.TestCase):
         again = evaluate(reviews=[self.review], comments=[summary("Moderate", text="別の心配があります。"), comment(record(self.report))])
         self.assertIn("残り1件", again[0]["description"])
 
+    def test_same_level_on_a_new_commit_needs_a_new_answer(self):
+        badge = '<img src="https://x/security-risk-v1/4.svg">'
+        before = evaluate(comments=[summary(covered=OLD, extra=badge)], checks=[LIMIT])[1]
+        self.assertIn("残り1件", evaluate(comments=[summary(extra=badge), comment(record(before))])[0]["description"])
+        failed = "| ![Error](u)&nbsp;Scope | 混ざっている |"
+        before = evaluate(comments=[summary(covered=OLD, extra=failed)], checks=[LIMIT])[1]
+        self.assertIn("残り1件", evaluate(comments=[summary(extra=failed), comment(record(before))])[0]["description"])
+
 
 class Output(unittest.TestCase):
     def test_no_workflow_command_in_report(self):
@@ -213,7 +248,7 @@ class Output(unittest.TestCase):
     def run_main(self, pr):
         with tempfile.TemporaryDirectory() as tmp:
             nodes = [{"data": {"repository": {"pullRequest": {"reviewThreads": {"nodes": [thread(False)]}}}}}] * 2
-            data = {"pr": pr, "reviews": [[], [review("#### Architecture Findings\n" + row("設計"))]], "comments": [[summary()]], "threads": nodes, "checks": {"check_runs": []}}
+            data = {"pr": pr, "reviews": [[], [review("#### Architecture Findings\n" + row("設計"))]], "comments": [[summary()]], "threads": nodes, "commits": [[commit("someone")]], "checks": {"check_runs": []}}
             args = []
             for name, value in data.items():
                 Path(tmp, name).write_text(json.dumps(value), encoding="utf-8")

@@ -47,7 +47,7 @@ DEPENDENCY_FILES = [
 ]
 # これらを変えたら、10（手順・規則・CI・要求文）を「該当なし」にできない
 PROCEDURE_FILES = [
-    ".github/workflows/*", ".github/actions/*", "CLAUDE.md", "pr_checks.py", "PULL_REQUEST_TEMPLATE.md", "pull_request_template.md",
+    ".github/workflows/*", ".github/actions/*", "CLAUDE.md", "pr_checks.py", "review_checks.py", "PULL_REQUEST_TEMPLATE.md", "pull_request_template.md",
     "docs/requirements/*.yaml", "spec/*.cue",
 ]
 # どんな変更でも確かめられるので、「該当なし」にできない
