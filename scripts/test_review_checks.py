@@ -296,7 +296,7 @@ class Record(unittest.TestCase):
         for reasons in ("理由3件: 1つ目と2つ目は直した（コミット abc1234）、3つ目は2つ目と同じ理由で起きない",
                         "理由2件: 1つ目は直した（コミット abc1234）、2つ目も1つ目の直しで解消した", "理由2件: 1つ目、2つ目は直した（コミット abc1234）",
                         "理由2件: 1つ目も2つ目も直した（コミット abc1234）",
-                        "理由2件: 1つ目の指摘は直した（コミット abc1234）、2つ目の弱点は持ち主に直接伝えた", "理由2件: **1つ目:** 直した（コミット abc1234） **2つ目:** 起きない",
+                        "理由2件: 1つ目の指摘は直した（コミット abc1234）、2つ目の弱点については持ち主に直接伝えた", "理由2件: **1つ目:** 直した（コミット abc1234） **2つ目:** 起きない",
                         "理由1件: 1つ目は直した（コミット abc1234）", "理由1件: 直した（コミット abc1234）"):
             self.assertEqual(self.state(comment(record(self.report, reasons=reasons))), "success", reasons)
         self.assertIn("形が違う", evaluate(comments=[summary("Moderate"), comment(record(self.report, reasons="直した（コミット abc1234）"))])[1])
