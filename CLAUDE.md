@@ -183,7 +183,7 @@ sdd-documentation（オーケストレーター）
 
 ### operations/ipa-nfr-workflow/
 - **SKILL.md** - ヒアリング→IPAマッピング→データ登録→顧客レビュー用Excel出力→顧客指摘取込→運用設計書（Word）生成の一貫ワークフロースキル（旧operations-design・旧ipa-nfr-operations-designを置き換える後継）。役割分担: AI=ヒアリング・対応方針の判断、スクリプト=ドキュメント生成・整合性チェック（機械処理でコスト削減と矛盾・記載漏れ排除）。正データはCUE（nfr.cue、既定の置き場所は spec/nfr/）ただ1つで、全コマンドが実行時に `cue export`（型・列挙・形式）とインメモリSQLite（マスタ照合・一意性）の2段で検証する（requirement-management の「CUEが正」と同じ分担）
-- **scripts/nfr_workflow.py** - ワークフロー管理CLI（要 `cue` コマンドと `pip install openpyxl python-docx`）。登録系サブコマンド: `init`（データファイル初期化・スキーマ複製の配置）/ `sync-schema`（データファイル横のスキーマ複製を同梱版に合わせる）/ `validate`（手編集後の全制約検証）/ `hearing-sheet`（未登録項目のヒアリング質問一覧を優先度順にMarkdown出力）/ `register`（ヒアリング結果JSON登録）/ `status`（登録・指摘対応状況サマリー）。Excel系サブコマンド: `export-excel`（優先度3段階色分け・顧客記入欄付きレビューシート）/ `import-feedback`（顧客記入済みExcelの指摘取込・重複排除）/ `list-feedback` / `update-feedback`。検証・出力系サブコマンド: `check`（重複項目一致・バックアップ間隔とRPO等の整合性を機械検証）/ `generate-design`（テンプレート代入による設計書Markdownの機械生成・全項目カバレッジ検証）/ `dump`（JSON/Markdown）/ `export-word`（Markdown設計書のWord変換＋要件一覧・指摘対応表の付録追加）
+- **scripts/nfr_workflow.py** - ワークフロー管理CLI（要 `cue` コマンドと `pip install openpyxl python-docx`）。登録系サブコマンド: `init`（データファイル初期化・スキーマ複製の配置）/ `sync-schema`（データファイル横のスキーマ複製を同梱版に合わせる）/ `validate`（手編集後の全制約検証）/ `hearing-sheet`（未登録項目のヒアリング質問一覧を優先度順にMarkdown出力）/ `register`（ヒアリング結果JSON登録）/ `status`（登録・指摘対応状況サマリー）。Excel系サブコマンド: `export-excel`（優先度3段階色分け・顧客記入欄付きレビューシート）/ `import-feedback`（顧客記入済みExcelの指摘取込・重複排除。別の案件のExcelは止め、古いExcelの判定では上書きしない）/ `list-feedback` / `update-feedback`。検証・出力系サブコマンド: `check`（重複項目一致・バックアップ間隔とRPO等の整合性を機械検証）/ `generate-design`（テンプレート代入による設計書Markdownの機械生成・全項目カバレッジ検証）/ `dump`（JSON/Markdown）/ `export-word`（Markdown設計書のWord変換＋要件一覧・指摘対応表の付録追加。いまのデータから作った設計書だけを受け付ける）
 - **scripts/nfr_schema.cue** - データの型・列挙・形式の正定義（CUE・全コマンドが `cue export` で適用。`init` がデータファイル横へ複製し、品質ゲート段1の `cue vet` でも検査される）
 - **scripts/nfr_schema.sql** - 項目マスタとの照合・一意性の正定義（SQL DDL・全コマンドがインメモリSQLite構築時に読み込みデータ全行を検証）
 - **assets/master/ipa_nfr_items_ja.csv** - IPA非機能要求グレード項目マスタ（88項目・後続作業への影響度による優先度 高/中/低 事前分類済み・全項目のヒアリング質問文つき）
@@ -264,6 +264,10 @@ sdd-documentation（オーケストレーター）
 ### .github/workflows/reqctl-test.yml + scripts/test_reqctl.py（要求の検査ツールのテスト）
 - **.github/workflows/reqctl-test.yml** - プルリクで `test_reqctl.py` を動かす
 - **scripts/test_reqctl.py** - requirement-management の `reqctl.py` の回帰テスト（要 PyYAML）。`REQCTL=<パス>` で別の版を指せる。`reqctl.py` を直すときは、直しを戻すと落ちるテストをここに足す
+
+### .github/workflows/nfr-test.yml + scripts/test_nfr_workflow.py（非機能要件の管理ツールのテスト）
+- **.github/workflows/nfr-test.yml** - プルリクで `test_nfr_workflow.py` を動かす
+- **scripts/test_nfr_workflow.py** - ipa-nfr-workflow の `nfr_workflow.py` の、Excelの取り込みとWord出力の回帰テスト（要 openpyxl・python-docx）。`cue` コマンドが無くても動くよう、データの読み書きを JSON に差し替えるので、CUE の型検査は確かめない。`NFR_WORKFLOW=<パス>` で別の版を指せる
 
 > **注**: スキルの配布は、このリポジトリをマーケットプレイスとして追加してもらう形だけにする（zipの生成やReleaseでの配布はしない）。claude.ai で追加したプラグインは、同じアカウントの Cowork と Claude Code にも届く。claude.ai での追加手順は `docs/getting-started.md` に書く。
 

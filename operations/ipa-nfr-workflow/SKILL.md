@@ -2,7 +2,7 @@
 name: ipa-nfr-workflow
 description: ヒアリングからIPA非機能要求グレード2018へのマッピング、CUEデータ（nfr.cue）を正とした管理（cue vetとインメモリSQLiteによる2段の制約検証つき）、顧客レビュー用Excel（優先度3段階提示）の出力、顧客指摘の取り込み、運用設計書（Word）の生成までを一貫して行う。非機能要件定義〜運用設計フェーズの運用設計書作成すべてに使用する（旧operations-design・ipa-nfr-operations-designスキルの後継）。Do NOT use for ソフトウェアの機能要求の定義（requirement-managementを使用すること）。Do NOT use for 業界トレンド調査そのものが目的の場合（WebSearchで直接調査すること）。
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
 ---
 
 # IPA非機能要求グレード ワークフロースキル
@@ -200,6 +200,10 @@ python3 <スキルディレクトリ>/scripts/nfr_workflow.py import-feedback --
 python3 <スキルディレクトリ>/scripts/nfr_workflow.py list-feedback --data <path>/nfr.cue --status open
 ```
 
+   - **案件の確認**: 出力したExcelには、システム名と、案件の識別・出力日時（3行目）が入っている。データと案件が合わないExcelは、何も取り込まずに止まる。止まったら、ファイルの取り違えでないかをユーザーに確認する。システム名を変えた後など、この案件のExcelだとユーザーが確かめた場合だけ `--allow-other-project` を付ける
+   - **古いExcel**: いまの判定より後に出力したと確かめられないExcelでは、付いている顧客判定を変えない。判定が変わったのが正しければ、最新のExcelを出力して再確認を依頼する
+   - **マスタに無い項目ID**: 判定かコメントのある行は、行番号と中身を警告に出し、取り込まない。警告をそのままユーザーに見せ、正しい項目IDを顧客に確かめる
+
 2. **対応方針の策定と承認（必須ゲート）**: 取り込んだ指摘を1件ずつユーザーに提示し、AskUserQuestionツールで対応方針を確認する。**ユーザー承認なしで対応方針を確定しない。**
 
 ```text
@@ -259,6 +263,8 @@ python3 <スキルディレクトリ>/scripts/nfr_workflow.py export-word \
 整合性: ERROR 0件 / [要確認] N箇所 / カバレッジ: 全88項目
 付録: 非機能要件88項目（優先度別） / 顧客指摘N件（未対応N件）
 ```
+
+`design.md` の最後の行には、元のデータの目印（`<!-- nfr-source: ... -->`）が入る。別の案件の本文、値やグレード外要求を変える前の本文、目印の無い本文からは、Wordを作らずに止まる。止まったら `generate-design` からやり直す（グレード外要求を `reflected` にした後にWordを作り直すときも同じ）。
 
 > セクション構成やナラティブの拡充が必要な場合は、テンプレート（`assets/templates/design_template_ja.md`）をプロジェクト用にコピーして編集し、`--template` で指定する。値はプレースホルダ（`{{value:A.2.1.1}}` 等）のままにすること。
 

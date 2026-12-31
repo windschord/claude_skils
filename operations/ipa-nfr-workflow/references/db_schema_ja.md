@@ -141,7 +141,8 @@ CREATE TABLE IF NOT EXISTS feedback (
 - **nfr_items.question**: ヒアリングで「何を聞くか」の正定義。`hearing-sheet` サブコマンドがこの列から質問一覧を機械生成する
 - **nfr_items.duplicate_of**: IPAの重複項目（○マーク）の代表項目ID（例: C.1.1.1 → A.1.1.1）。`check` が両者の値一致を検証する
 - **selections.note**: 推奨値の仮設定時は「推奨値（要確認）」と明記するルール
-- **selections.customer_judgement**: Excel取込（import-feedback）で更新。CHECK制約の許容値外はスクリプトが取込時に警告してスキップする
+- **selections.customer_judgement**: Excel取込（import-feedback）で更新。CHECK制約の許容値外はスクリプトが取込時に警告してスキップする。「未確認」以外の判定を別の判定に変えるのは、その項目の `updated_at` 以降に出力したExcelだけ
+- **project.created_at**: `system_name` と合わせて案件の識別に使う（Excelの3行目と、運用設計書Markdownの最後の行の目印）。手で変えると、出力済みのExcelが別の案件のものとして扱われる
 - **feedback.kind**: `item`（グレード項目への指摘）/ `out_of_grade`（グレードでは表現できない要求）。out_of_gradeは `update-feedback --item-id` で後から項目へ紐付け可能
 - **feedback.status**: `open`（未対応）→ `accepted`（受入・設計書へ反映予定）→ `reflected`（反映済み）、または `rejected`（見送り。理由をresponseに記録）
 

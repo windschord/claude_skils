@@ -77,11 +77,35 @@ SHEET_EXTRA = "グレード外要求"
 SHEET_GUIDE = "記入ガイド"
 # グレード外要求の再掲行で、当社が備考列に書く対応方針の接頭辞（取り込み時はこの行の備考を無視する）
 REPOST_REMARK_PREFIX = "対応方針: "
+# 顧客レビュー用Excelの3行目に書く、案件と出力日時の目印（取り込むExcelの取り違えと、古いExcelを見分けるため）
+SHEET_STAMP = "管理情報（変更しないでください）: 識別 {key} / 出力 {at}"
+SHEET_STAMP_RE = re.compile(r"識別 ([0-9a-f]{12}) / 出力 (\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\s*$")
+SHEET_TITLE_RE = re.compile(r"^非機能要件確認シート - (.*)（モデルシステム[1-3]）\s*$", re.S)
+# 運用設計書Markdownの最後の行に書く、元のデータの目印（別の案件や古い本文からWordを作らないため）
+DESIGN_STAMP = "<!-- nfr-source: {digest} -->"
+DESIGN_STAMP_RE = re.compile(r"<!-- nfr-source: ([0-9a-f]{64}) -->")
 
 
 def now() -> str:
     """現在日時（JST）を YYYY-MM-DD HH:MM:SS 形式で返す。"""
     return datetime.now(JST).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _project_key(p) -> str:
+    """案件を見分ける短い値。ほかの案件のデータを写して作った場合にも変わるよう、名前と作成日時の両方から作る。"""
+    return hashlib.sha256(f"{p['system_name']}\n{p['created_at']}".encode()).hexdigest()[:12]
+
+
+def _design_digest(conn) -> str:
+    """運用設計書の本文に出るデータの要約値。本文に出ない顧客判定と項目への指摘は含めない。"""
+    p = conn.execute("SELECT * FROM project").fetchone()
+    selections = conn.execute("SELECT item_id, level, value, note FROM selections ORDER BY item_id")
+    extra = conn.execute(
+        "SELECT id, classification, feedback, background, requested_priority, response, status"
+        " FROM feedback WHERE kind = 'out_of_grade' ORDER BY id"
+    )
+    source = [_project_key(p), p["model_system"], *([v or "" for v in r] for r in selections), *([v or "" for v in r] for r in extra)]
+    return hashlib.sha256(json.dumps(source, ensure_ascii=False).encode()).hexdigest()
 
 
 def die(msg: str) -> None:
@@ -397,7 +421,9 @@ def load_data(data_path: str) -> sqlite3.Connection:
             (
                 project.get("system_name"), project.get("model_system"),
                 project.get("master_file"),
-                project.get("created_at") or now(), project.get("updated_at") or now(),
+                # 案件の識別に使うので、手書きのデータで省かれていても読むたびに変わらない値にする
+                project.get("created_at") or project.get("updated_at") or "1970-01-01 00:00:00",
+                project.get("updated_at") or now(),
             ),
         )
     except sqlite3.IntegrityError as e:
@@ -964,6 +990,7 @@ def cmd_export_excel(args) -> None:
         "「顧客判定」「顧客コメント」列（緑色）にご記入ください。"
         "再提示の場合、前回いただいた指摘への対応方針を「前回指摘と対応方針」列に掲載しています。",
     ).font = Font(color="808080")
+    ws.cell(row=3, column=1, value=SHEET_STAMP.format(key=_project_key(p), at=now())).font = Font(color="808080", size=8)
 
     # 前回レビューの指摘と対応方針（再提示時に顧客が確認できるよう掲載する）
     fb_by_item = {}
@@ -1129,6 +1156,31 @@ def _header_map(ws, header_row: int) -> dict:
     }
 
 
+def _check_sheet_project(ws, p, allow_other: bool):
+    """取り込むExcelがこの案件のものかを確かめ、出力日時を返す（目印の無い以前の版のExcelでは None）。"""
+    title = SHEET_TITLE_RE.match(str(ws.cell(row=1, column=1).value or "").strip())
+    stamp = SHEET_STAMP_RE.search(str(ws.cell(row=3, column=1).value or ""))
+    name = title[1] if title else "読み取れません"
+    if stamp:
+        same = stamp[1] == _project_key(p)
+    else:
+        same = bool(title) and title[1].strip() == p["system_name"].strip()
+    if not same:
+        message = (
+            f"このExcelは、別の案件のものか、案件を確かめられません（Excelのシステム名: {name} / データのシステム名: {p['system_name']}）"
+        )
+        if not allow_other:
+            die(
+                f"{message}。何も取り込んでいません。ファイルの取り違えでないか確かめてください。"
+                "システム名を変えた後など、この案件のExcelだと利用者が確かめた場合だけ --allow-other-project を付けてください"
+            )
+        print(f"  警告: {message}。--allow-other-project の指定により取り込みます", file=sys.stderr)
+    if not stamp:
+        print("  警告: 3行目の管理情報が無いため、Excelの出力日時を確かめられません", file=sys.stderr)
+        return None
+    return stamp[2]
+
+
 def cmd_import_feedback(args) -> None:
     """顧客記入済みExcelから顧客判定と指摘（グレード外要求含む）を取り込む。"""
     try:
@@ -1141,6 +1193,7 @@ def cmd_import_feedback(args) -> None:
     conn = load_data(args.data)
     wb = load_workbook(args.input, data_only=True)
     imported, updated_judgements, skipped_dup, stale_judgements = [], 0, 0, 0
+    older_judgements, unknown_rows = 0, []
 
     # --- シート1: 項目別の判定・コメント ---
     if SHEET_GRADE not in wb.sheetnames:
@@ -1150,14 +1203,21 @@ def cmd_import_feedback(args) -> None:
     for need in ("項目ID", "顧客判定", "顧客コメント（指摘・要望）"):
         if need not in hmap:
             die(f"シート「{SHEET_GRADE}」に列「{need}」が見つかりません")
+    exported_at = _check_sheet_project(ws, conn.execute("SELECT * FROM project").fetchone(), args.allow_other_project)
     known = {r["item_id"] for r in conn.execute("SELECT item_id FROM nfr_items")}
     for row in ws.iter_rows(min_row=5):
-        item_id = row[hmap["項目ID"] - 1].value
-        if not item_id or str(item_id).strip() not in known:
-            continue
-        item_id = str(item_id).strip()
+        item_id = str(row[hmap["項目ID"] - 1].value or "").strip()
         judgement = str(row[hmap["顧客判定"] - 1].value or "").strip()
         comment = str(row[hmap["顧客コメント（指摘・要望）"] - 1].value or "").strip()
+        if item_id not in known:
+            if comment or judgement not in ("", "未確認"):
+                unknown_rows.append(row[0].row)
+                print(
+                    f"  警告: {row[0].row}行目の項目ID「{item_id or '空欄'}」はマスタに無いため取り込みません"
+                    f"（顧客判定: {judgement or 'なし'} / コメント: {comment or 'なし'}）",
+                    file=sys.stderr,
+                )
+            continue
         if judgement and judgement not in JUDGEMENTS:
             print(
                 f"  警告: {item_id} の顧客判定「{judgement}」は許容値"
@@ -1182,6 +1242,23 @@ def cmd_import_feedback(args) -> None:
                     file=sys.stderr,
                 )
                 stale_judgements += 1
+                judgement = ""
+        if judgement and judgement != "未確認":
+            # 今の判定より前に出力したExcelには、今の判定が載っていない。同じ値への古い判定で上書きしない
+            sel = conn.execute(
+                "SELECT customer_judgement, updated_at FROM selections WHERE item_id = ?", (item_id,)
+            ).fetchone()
+            if (
+                sel and sel["customer_judgement"] not in ("未確認", judgement)
+                and (exported_at is None or exported_at < sel["updated_at"])
+            ):
+                print(
+                    f"  警告: {item_id} の顧客判定「{judgement}」は反映しません。いまの判定"
+                    f"「{sel['customer_judgement']}」（{sel['updated_at']}）より後に出力したExcelだと確かめられないためです"
+                    "（判定が変わったのが正しければ、最新のExcelを出力して再確認を依頼してください）",
+                    file=sys.stderr,
+                )
+                older_judgements += 1
                 judgement = ""
         if judgement and judgement != "未確認":
             cur = conn.execute(
@@ -1264,6 +1341,13 @@ def cmd_import_feedback(args) -> None:
     print(f"  顧客判定の更新: {updated_judgements}項目")
     if stale_judgements:
         print(f"  値の不一致で判定を反映しなかった項目: {stale_judgements}項目（警告を参照）")
+    if older_judgements:
+        print(f"  いまの判定より後のExcelだと確かめられず、判定を反映しなかった項目: {older_judgements}項目（警告を参照）")
+    if unknown_rows:
+        print(
+            f"  項目IDがマスタに無く取り込まなかった行: {len(unknown_rows)}行"
+            f"（{', '.join(f'{n}行目' for n in unknown_rows)}。警告の中身を利用者に見せて扱いを決めてください）"
+        )
     print(f"  新規指摘: {len(imported)}件（重複スキップ: {skipped_dup}件）")
     for fid, kind, target, text in imported:
         label = target if kind == "item" else f"グレード外/{target or '分類なし'}"
@@ -1604,6 +1688,7 @@ def cmd_generate_design(args) -> None:
     ]
 
     Path(args.output).parent.mkdir(parents=True, exist_ok=True)
+    text = f"{text.rstrip()}\n\n{DESIGN_STAMP.format(digest=_design_digest(conn))}\n"
     Path(args.output).write_text(text, encoding="utf-8")
     registered = sum(1 for r in items.values() if (r["value"] or r["level"]))
     print(f"運用設計書を生成しました: {args.output}")
@@ -1772,6 +1857,15 @@ def cmd_export_word(args) -> None:
         " LEFT JOIN nfr_items i ON i.item_id = f.item_id ORDER BY f.id"
     ).fetchall()
 
+    body, _, last = Path(args.design).read_text(encoding="utf-8").rstrip().rpartition("\n")
+    stamp = DESIGN_STAMP_RE.fullmatch(last.strip())
+    if not stamp or stamp[1] != _design_digest(conn):
+        reason = "いまのデータと違う内容（別の案件か、値を変える前）から作った" if stamp else "どのデータから作ったかを確かめられない"
+        die(
+            f"{reason}運用設計書です: {args.design}。本文と付録が食い違うため、Wordは作っていません。"
+            f"generate-design で作り直してから、もう一度実行してください"
+        )
+
     doc = Document()
     _set_ja_font(doc)
     doc.styles["Normal"].font.size = Pt(10.5)
@@ -1791,7 +1885,7 @@ def cmd_export_word(args) -> None:
     doc.add_page_break()
 
     # 本文（Markdown変換）
-    _markdown_to_docx(doc, Path(args.design).read_text(encoding="utf-8"))
+    _markdown_to_docx(doc, body)
 
     # 付録: 非機能要件選択一覧（優先度別）
     doc.add_page_break()
@@ -1904,6 +1998,8 @@ def main() -> None:
     p = sub.add_parser("import-feedback", help="顧客記入済みExcelの取り込み")
     p.add_argument("--data", required=True, help="データファイル（nfr.cue）のパス")
     p.add_argument("--input", required=True, help="顧客記入済み .xlsx パス")
+    p.add_argument("--allow-other-project", action="store_true",
+                   help="Excelの案件がデータと一致しなくても取り込む（利用者が確かめた場合だけ）")
     p.set_defaults(func=cmd_import_feedback)
 
     p = sub.add_parser("list-feedback", help="指摘一覧（JSON）")
