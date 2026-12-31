@@ -12,7 +12,7 @@ permissions は記録を書いた人ごとの権限（{"名前": "write"} の形
 
 見る場所:
   1. 行の指摘（スレッド）。解決済みになっているか。1つのスレッドに指摘が2つ以上ある時と、こちらの返信に
-     CodeRabbit が返事をしていて、直ったと認めていない時は、確認の記録も要る
+     CodeRabbit が返事をしていて、直ったという印が無いか、印の後に返事が来た時は、確認の記録も要る
   2. レビュー本文だけにある指摘（Architecture Findings、Outside diff、Nitpick、Additional comments）
   3. まとめ欄の印（Merge Risk、Security / Architecture risk）と、落ちた Pre-merge checks。印の理由の全文は
      リンク先の画面にしか無く、機械では読めないので、読んだ理由の件数と、1つずつの答えを記録に求める
@@ -25,6 +25,7 @@ permissions は記録を書いた人ごとの権限（{"名前": "write"} の形
 from __future__ import annotations
 
 import argparse
+import datetime
 import hashlib
 import html
 import json
@@ -60,8 +61,11 @@ FINDING = re.compile(r"^- \*\*(\w+) · [^*\n]*\*\*(.*)$", re.M)
 PREMERGE = re.compile(r"^\|\s*!\[(?!Passed\])(\w+)\]\([^)]*\)(?:&nbsp;)?\s*([^|]*?)\s*\|(.*)\|\s*$", re.M)
 LINK = re.compile(r"https://app\.coderabbit\.ai/change-stack/[\w./-]+(?:\?[\w.=&;%-]*)?")
 REASONS = re.compile(r"\s*理由\s*(\d{1,3})\s*件\s*[:：]")
-NTH = re.compile(r"(\d+)つ目(は|も|と)?")
+NTH = re.compile(r"(\d+)つ目")
+# 扱いの書き出し（「1つ目は」「1つ目と2つ目は」）。「1つ目と同じ」「1つ目の直しで」のように、ほかの番号に触れただけの所は数えない
+HEADS = re.compile(r"(?:^|(?<=[\s、。，,;；・）)*「]))((?:\d+つ目(?:と|も|や|、|・))*\d+つ目)(?!の|と同|と合わ)[はも*:：]*")
 SETTLED = re.compile(r"^✅ (?:Addressed|Confirmed as addressed)", re.M)  # CodeRabbit が、直ったと認めた時に指摘へ書き足す
+SAME_TIME = 5  # 秒。返事と一緒に付いた印とみなす差
 ANSWER = re.compile(r"^\s*[-*]\s+`([0-9a-f]{8})`(?:\s*（[^）]*）)?\s*[:：]\s*(.*)$")
 
 
@@ -223,14 +227,26 @@ def enough(answer: str, risk: bool) -> bool:
         if not head:
             return False
         answer, count = answer[head.end():], int(head[1])
-        if count > 1:
-            marks = list(NTH.finditer(answer))
-            ends = [mark.start() for mark in marks[1:]] + [len(answer)]
-            # 「1つ目と2つ目は直した」は、2つとも書いたとみなす
-            written = {int(mark[1]) for mark, end in zip(marks, ends) if mark[2] == "と" or MARK_ONLY.sub("", normalize(answer[mark.end():end]))}
-            if not set(range(1, count + 1)) <= written:
-                return False
+        heads = list(HEADS.finditer(answer))
+        ends = [head.start() for head in heads[1:]] + [len(answer)]
+        if not all(MARK_ONLY.sub("", normalize(answer[head.end():end])) for head, end in zip(heads, ends)):
+            return False  # 番号だけで、扱いが無い
+        written = {int(n) for head in heads for n in NTH.findall(head[1])}
+        if written != set(range(1, count + 1)) and (written or count > 1):
+            return False  # 足りない番号か、件数より多い番号がある
     return len(MARK_ONLY.sub("", normalize(NTH.sub("", answer)))) >= MIN_ANSWER
+
+
+def accepted(first: dict, last: dict) -> bool:
+    """最後の返事まで含めて、CodeRabbit が直ったと認めているか。
+
+    「✅ Addressed」は新しいコミットを見た時にも付くので、その後に「直っていない」と返すことがある。返事の文からは
+    どちらかを決められないため、印より後の返事は読むまで止める。返事と一緒に付く「✅ Confirmed」は、返事の1〜2秒後までに付く。
+    """
+    if not SETTLED.search(first["body"]) or not first["lastEditedAt"]:
+        return False
+    marked, replied = (datetime.datetime.fromisoformat(at.replace("Z", "+00:00")) for at in (first["lastEditedAt"], last["createdAt"]))
+    return (replied - marked).total_seconds() <= SAME_TIME
 
 
 def automated(pr: dict, commits: list[dict]) -> bool:
@@ -271,8 +287,8 @@ def evaluate(pr: dict, reviews: list[dict], comments: list[dict], threads: list[
             if len(ids) > 1:
                 items[make_id("thread", *ids)] = f"行の指摘・1つのスレッドに指摘が{len(ids)}件: {first['url']}"
             last = thread["last"]["nodes"][0]
-            if thread["isResolved"] and last["url"] != first["url"] and (last["author"] or {}).get("login") == BOT and not SETTLED.search(first["body"]):
-                items[make_id("reply", last["url"])] = f"行の指摘・返信の後の返事: CodeRabbit が、直ったとは認めていない。読んで、直すか理由を書く {last['url']}"
+            if thread["isResolved"] and last["url"] != first["url"] and (last["author"] or {}).get("login") == BOT and not accepted(first, last):
+                items[make_id("reply", last["url"])] = f"行の指摘・CodeRabbit の返事: 直ったという印が無いか、印の後に返事がある。返事を読み、直したコミットか、直さない理由か、することが無いことを書く {last['url']}"
     listed = sum(len(INLINE.findall(review["body"] or "")) for review in reviews if by_bot(review))
     if listed > posted:
         items[make_id("inline", str(listed), str(posted))] = f"行の指摘の数が合わない: レビュー本文には{listed}件、付いているスレッドには{posted}件。レビュー本文の一覧と見比べる"
@@ -304,7 +320,7 @@ def evaluate(pr: dict, reviews: list[dict], comments: list[dict], threads: list[
     if left:
         steps.append(f"下のひな形をプルリクのコメントに書き、番号ごとに、直したコミットか直さない理由を書く（見出しは「## {RECORD}」のまま）")
     if any(text.startswith(RISK) for text in left.values()):
-        steps.append("危険度の印は、理由の全文のリンクをブラウザで開き、「Merge risk」と「Security architecture review」の「See details」を押して全部読む。答えは「理由2件: 1つ目は直した（コミット…）、2つ目は…」の形で、件数の分だけ「○つ目」を付けて扱いを書く。直していない弱点の中身は書かず、「持ち主に直接伝えた」とする。画面に理由が1つも無い時は「理由0件: 」の後に、画面に何が出ていたかを書く。開けない時は、マージせずに持ち主へ知らせる")
+        steps.append("危険度の印は、理由の全文のリンクをブラウザで開き、「Merge risk」と「Security architecture review」の「See details」を押して全部読む。答えは「理由2件: 1つ目は直した（コミット…）、2つ目は…」の形で、件数と同じ数だけ「○つ目」を付けて扱いを書く。直していない弱点の中身は書かず、「持ち主に直接伝えた」とする。画面に理由が1つも無い時は「理由0件: 」の後に、画面に何が出ていたかを書く。開けない時は、マージせずに持ち主へ知らせる")
     if open_threads and not left:
         steps.append(f"解決済みにしただけでは検査が動かないので、「## {RECORD}」とだけ書いたコメントを足すか、この検査を手で動かす")
     if state == "failure" and pr["draft"]:
