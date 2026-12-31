@@ -3,10 +3,12 @@
 
 使い方（CI からは ci_review_checks_template.yml が呼ぶ）:
   python3 -I scripts/review_checks.py --pr pr.json --reviews reviews.json --comments comments.json \\
-      --threads threads.json --commits commits.json --checks checks.json --report report.md --status status.json
+      --threads threads.json --commits commits.json --checks checks.json --pulls pulls.json --permissions permissions.json \\
+      --report report.md --status status.json
 
-渡すのは GitHub の API の応答。reviews・comments・commits は `gh api --paginate --slurp` の形（ページの配列）、
-threads は GraphQL の reviewThreads を同じ形で取ったもの、checks は先頭のコミットの check-runs。
+渡すのは GitHub の API の応答。reviews・comments・commits・pulls（開いているプルリク）は `gh api --paginate --slurp` の形（ページの配列）、
+threads は GraphQL の reviewThreads を同じ形で取ったもの、checks は先頭のコミットの check-runs、
+permissions は記録を書いた人ごとの権限（{"名前": "write"} の形）。
 
 見る場所:
   1. 行の指摘（スレッド）。解決済みになっているか。1つのスレッドに指摘が2つ以上あれば、確認の記録も要る
@@ -34,8 +36,8 @@ from pr_checks import AUTOMATED_AUTHORS, MARK_ONLY, MIN_ANSWER, normalize  # noq
 
 BOT = "coderabbitai"  # REST の login は「coderabbitai[bot]」、GraphQL と check-run では「coderabbitai」
 RECORD = "CodeRabbit の確認"
-# 公開リポジトリでは誰でもコメントできるので、書き込める人の記録だけを数える
-TRUSTED = ("OWNER", "MEMBER", "COLLABORATOR")
+# 公開リポジトリでは誰でもコメントできるので、書き込める人の記録だけを数える。コメントに付く区分（MEMBER など）は、読めるだけの人も含むので使わない
+CAN_WRITE = ("admin", "write")
 LEVELS = {"1": "Minimal", "2": "Low", "3": "Moderate", "4": "High", "5": "Critical"}
 
 SUMMARY = "summarize by coderabbit.ai"
@@ -56,7 +58,7 @@ SECURITY_BADGE = re.compile(r"security-risk-v1/(\d)")
 FINDING = re.compile(r"^- \*\*(\w+) · [^*\n]*\*\*(.*)$", re.M)
 PREMERGE = re.compile(r"^\|\s*!\[(?!Passed\])(\w+)\]\([^)]*\)(?:&nbsp;)?\s*([^|]*?)\s*\|(.*)\|\s*$", re.M)
 LINK = re.compile(r"https://app\.coderabbit\.ai/change-stack/[\w./-]+(?:\?[\w.=&;%-]*)?")
-REASONS = re.compile(r"理由\s*(\d+)\s*件\s*[:：]\s*\S")
+REASONS = re.compile(r"\s*理由\s*\d+\s*件\s*[:：]")
 ANSWER = re.compile(r"^\s*[-*]\s+`([0-9a-f]{8})`(?:\s*（[^）]*）)?\s*[:：]\s*(.*)$")
 
 
@@ -75,7 +77,7 @@ def make_id(*parts: str) -> str:
 
 def snippet(text: str, size: int = 90) -> str:
     """報告に載せる短い文。CI への命令や表の崩れになる文字は落とす。"""
-    text = re.sub(r"[<>|`\[\]*\\]", "", text).replace("::", ":")
+    text = re.sub(r":{2,}", ":", re.sub(r"\s+", " ", re.sub(r"[<>|`\[\]*\\]", "", text)))
     return text[:size] + ("…" if len(text) > size else "")
 
 
@@ -88,7 +90,7 @@ def level_of(text: str) -> str:
 
 
 def by_bot(entry: dict) -> bool:
-    return entry["user"]["login"] == f"{BOT}[bot]"
+    return (entry["user"] or {}).get("login") == f"{BOT}[bot]"
 
 
 def body_items(review: dict) -> dict[str, str]:
@@ -118,13 +120,14 @@ def body_items(review: dict) -> dict[str, str]:
     return found
 
 
-def risk_item(name: str, focus: str, level: str, text: str, body: str, covered: str) -> dict[str, str]:
-    """危険度の印。見直しのたびに答え直してもらうため、番号に、印を付けた時のコミットを混ぜる。"""
+def risk_item(name: str, focus: str, level: str, text: str, body: str, covered: str, home: str) -> dict[str, str]:
+    """危険度の印。見直しのたびに答え直してもらうため、番号に、印を付けた時のコミットと、見直しの回（リンクの runs/…）を混ぜる。"""
     if level == "Minimal":
         return {}
-    links = [html.unescape(link) for link in LINK.findall(body)]
+    links = [link.replace("&amp;", "&") for link in LINK.findall(body) if home.lower() in link.lower()]
     best = max(links, key=lambda link: (f"cs_focus={focus}" in link, "/overview" in link), default="（リンクなし）")
-    return {make_id(name, level, text, covered): f"{RISK}{name}: {level}。理由の全文 {best} 。{text}"}
+    run = re.search(r"/runs/([\w-]+)", best)
+    return {make_id(name, level, text, covered, run[1] if run else ""): f"{RISK}{name}: {level}。理由の全文 {best} 。{text}"}
 
 
 def covered_commit(body: str) -> str:
@@ -140,20 +143,20 @@ def between(body: str, name: str) -> str:
     return match[1] if match else ""
 
 
-def summary_items(body: str) -> dict[str, str]:
+def summary_items(body: str, home: str) -> dict[str, str]:
     found: dict[str, str] = {}
     covered = covered_commit(body)
     merge = MERGE_RISK.search(body)
     badge = MERGE_BADGE.search(body)
     if merge or badge:
         lines = [line for line in re.sub(r"<!--.*?-->", "", between(body, "final_review_risk"), flags=re.S).splitlines() if "View Merge Risk details" not in line]
-        found.update(risk_item("Merge Risk", "merge-risk", level_of(merge[1]) if merge else LEVELS.get(badge[1], "不明"), plain("\n".join(lines)), body, covered))
+        found.update(risk_item("Merge Risk", "merge-risk", level_of(merge[1]) if merge else LEVELS.get(badge[1], "不明"), plain("\n".join(lines)), body, covered, home))
     findings = [(severity, plain(re.sub(r"\[Earlier review\]\([^)]*\)", "", text)).removeprefix("[").removesuffix("]")) for severity, text in FINDING.findall(body)]
     security = SECURITY_RISK.search(body)
     badge = SECURITY_BADGE.search(body)
     if security or badge:
         found.update(risk_item("Security / Architecture risk", "security-architecture", level_of(security[1]) if security else LEVELS.get(badge[1], "不明"),
-                               plain(between(body, "architecture_review")), body, covered))
+                               plain(between(body, "architecture_review")), body, covered, home))
     for severity, text in findings:
         found[make_id(text)] = f"まとめ欄・Architecture・{severity}: {text}"
     for kind, name, text in PREMERGE.findall(body):
@@ -179,42 +182,66 @@ def unseen_reason(body: str, checks: list[dict]) -> tuple[str, str, str]:
     return "pending", "CodeRabbit がまだ見ていない", "しばらく待っても始まらない時は、プルリクに「@coderabbitai review」とコメントする"
 
 
-def answers(comments: list[dict]) -> dict[str, str]:
-    """「## CodeRabbit の確認」のコメントにある、番号ごとの答え。中身の無い答え（「確認済み」だけなど）は数えない。"""
+def answers(comments: list[dict], permissions: dict[str, str]) -> dict[str, str]:
+    """「## CodeRabbit の確認」のコメントにある、番号ごとの答え。同じ項目の、字下げした続きの行も含める。"""
     result: dict[str, str] = {}
     for comment in comments:
-        if comment["author_association"] not in TRUSTED or comment["user"]["type"] == "Bot":
+        writer = comment["user"] or {}
+        if writer.get("type") != "User" or permissions.get(writer["login"]) not in CAN_WRITE:
             continue
         body = FENCED.sub("", (comment["body"] or "").replace("\r\n", "\n"))
         if not re.search(rf"^#+ *{RECORD}", body, re.M):
             continue
+        key = ""
         for line in body.splitlines():
             match = ANSWER.match(line)
-            if match and len(MARK_ONLY.sub("", normalize(match[2]))) >= MIN_ANSWER:
-                result[match[1]] = match[2]
+            if match:
+                key = match[1]
+                result[key] = match[2]
+            elif key and re.match(r"[ \t]+\S", line):
+                result[key] += " " + line.strip()
+            elif line.strip():
+                key = ""
     return result
+
+
+def enough(answer: str, risk: bool) -> bool:
+    """中身のある答えか。印は、リンク先の理由を読んだことが分かるように、「理由3件: 」で始まり、その後に扱いが書いてあること。"""
+    if risk:
+        head = REASONS.match(answer)
+        if not head:
+            return False
+        answer = answer[head.end():]
+    return len(MARK_ONLY.sub("", normalize(answer))) >= MIN_ANSWER
 
 
 def automated(pr: dict, commits: list[dict]) -> bool:
     """自動のプルリクで、人や AI がコードを足していないもの。GitHub の画面で main を取り込んだだけのマージは数えない。
 
     手元で書き換えたコミットや手元のマージは、作者が bot のままでも committer が変わるので、待つほうに入れる。
+    API はコミットを250個までしか返さないので、全部を見られなかった時も待つほうに入れる。
     """
+    if len(commits) != pr["commits"]:
+        return False
     names = [(c["author"] or {}).get("login") for c in commits if len(c["parents"]) < 2]
     made_by = [(c["committer"] or {}).get("login") for c in commits]
     return (pr["user"]["login"] in AUTOMATED_AUTHORS and bool(names) and all(name in AUTOMATED_AUTHORS for name in names)
             and all(name in [*AUTOMATED_AUTHORS, "web-flow"] for name in made_by))
 
 
-def evaluate(pr: dict, reviews: list[dict], comments: list[dict], threads: list[dict], commits: list[dict], checks: list[dict]) -> tuple[dict, str]:
+def evaluate(pr: dict, reviews: list[dict], comments: list[dict], threads: list[dict], commits: list[dict], checks: list[dict],
+             pulls: list[dict], permissions: dict[str, str]) -> tuple[dict, str]:
     head = pr["head"]["sha"]
+    home = f"/{pr['base']['repo']['full_name']}/pull/{pr['number']}/"
+    # 印はコミットに付くので、先頭が同じプルリクがほかにもあると、片方の合格でもう片方まで通ってしまう
+    twins = [str(other["number"]) for other in pulls if other["head"]["sha"] == head and other["number"] != pr["number"]]
     summary = next((c["body"].replace("\r\n", "\n") for c in reversed(comments) if by_bot(c) and SUMMARY in c["body"]), "")
     checks = [c for c in checks if c["app"]["slug"] == BOT]
     items: dict[str, str] = {}
     for review in reviews:
         if by_bot(review):
             items.update(body_items(review))
-    for key, text in summary_items(summary).items():
+    for key, text in summary_items(summary, home).items():
         items.setdefault(key, text)
     posted = 0
     for thread in threads:
@@ -228,9 +255,8 @@ def evaluate(pr: dict, reviews: list[dict], comments: list[dict], threads: list[
     if listed > posted:
         items[make_id("inline", str(listed), str(posted))] = f"行の指摘の数が合わない: レビュー本文には{listed}件、付いているスレッドには{posted}件。レビュー本文の一覧と見比べる"
     open_threads = [t for t in threads if not t["isResolved"]]
-    done = answers(comments)
-    # 印は、リンク先の理由を読んだことが分かる答えだけを数える（件数が無ければ、読まずに答えたのと見分けられない）
-    left = {key: text for key, text in items.items() if key not in done or text.startswith(RISK) and not REASONS.search(done[key])}
+    done = answers(comments, permissions)
+    left = {key: text for key, text in items.items() if not enough(done.get(key, ""), text.startswith(RISK))}
 
     total = len(threads) + len(items)
     remaining = len(open_threads) + len(left)
@@ -248,12 +274,15 @@ def evaluate(pr: dict, reviews: list[dict], comments: list[dict], threads: list[
     else:
         state, why, step = unseen_reason(summary, checks)
         steps.append(step)
+    if twins and state == "success":
+        state, why = "failure", f"先頭のコミットが同じプルリクがほかにもある（{'・'.join(twins)}番）"
+        steps.append("片方を閉じてから、この検査を手で動かす（印はコミットに付くので、片方の合格でもう片方まで通ってしまう）")
     if open_threads:
         steps.append("行の指摘を直すか、直さない理由を返信して、スレッドを解決済みにする")
     if left:
         steps.append(f"下のひな形をプルリクのコメントに書き、番号ごとに、直したコミットか直さない理由を書く（見出しは「## {RECORD}」のまま）")
     if any(text.startswith(RISK) for text in left.values()):
-        steps.append("危険度の印は、理由の全文のリンクをブラウザで開き、「See details」を押して全部読む。答えは「理由3件: 1つ目は直した（コミット…）、2つ目は…」の形で、件数と1つずつの扱いを書く。開けない時は、マージせずに持ち主へ知らせる")
+        steps.append("危険度の印は、理由の全文のリンクをブラウザで開き、「See details」を押して全部読む。答えは「理由3件: 1つ目は直した（コミット…）、2つ目は…」の形で、件数と1つずつの扱いを書く。直していない弱点の中身は書かず、「持ち主に直接伝えた」とする。画面に理由が1つも無い時は「理由0件: 」の後に、画面に何が出ていたかを書く。開けない時は、マージせずに持ち主へ知らせる")
     if open_threads and not left:
         steps.append(f"解決済みにしただけでは検査が動かないので、「## {RECORD}」とだけ書いたコメントを足すか、この検査を手で動かす")
     if state == "failure" and pr["draft"]:
@@ -272,7 +301,7 @@ def evaluate(pr: dict, reviews: list[dict], comments: list[dict], threads: list[
             title = re.search(r"^\*\*(?!<)([^*\n]+)\*\*\s*$", first["body"], re.M)
             report.append(f"- {snippet(thread['path'], 120)}: {snippet(title[1] if title else plain(first['body']))} {first['url']}")
     if left:
-        report += ["", "## 答えがまだ無い指摘と印", "", *(f"- {key} {snippet(text, 420)}" for key, text in left.items()),
+        report += ["", "## 答えがまだ無い指摘と印", "", *(f"- {key} {'（答えはあるが、短すぎるか形が違う）' if key in done else ''}{snippet(text, 420)}" for key, text in left.items()),
                    "", "## コメントのひな形", "", "```markdown", f"## {RECORD}", "",
                    *(f"- `{key}`（{snippet(text.split(':')[0], 60)}）: {'理由 件: ' if text.startswith(RISK) else ''}" for key, text in left.items()), "```"]
     description = f"{why}。{counts}" if why else counts
@@ -285,8 +314,8 @@ def pages(path: str) -> list[dict]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="CodeRabbit の指摘と印が、全部確かめられているかを調べる")
-    for name in ("pr", "reviews", "comments", "threads", "commits", "checks"):
-        parser.add_argument(f"--{name}", required=True, help="GitHub の API の応答")
+    for name in ("pr", "reviews", "comments", "threads", "commits", "checks", "pulls", "permissions"):
+        parser.add_argument(f"--{name}", required=True, help="GitHub の API の応答（JSON）")
     parser.add_argument("--report", required=True, help="人が読む結果の書き出し先（Markdown）")
     parser.add_argument("--status", required=True, help="コミットに付ける印の書き出し先（JSON）")
     args = parser.parse_args(argv)
@@ -295,7 +324,8 @@ def main(argv: list[str] | None = None) -> int:
         threads = [node for page in json.loads(Path(args.threads).read_text(encoding="utf-8"))
                    for node in page["data"]["repository"]["pullRequest"]["reviewThreads"]["nodes"]]
         checks = json.loads(Path(args.checks).read_text(encoding="utf-8"))["check_runs"]
-        status, report = evaluate(pr, pages(args.reviews), pages(args.comments), threads, pages(args.commits), checks)
+        permissions = json.loads(Path(args.permissions).read_text(encoding="utf-8"))
+        status, report = evaluate(pr, pages(args.reviews), pages(args.comments), threads, pages(args.commits), checks, pages(args.pulls), permissions)
         Path(args.report).write_text(report, encoding="utf-8")
         Path(args.status).write_text(json.dumps(status, ensure_ascii=False), encoding="utf-8")
     except (OSError, ValueError, KeyError, TypeError, IndexError) as error:
