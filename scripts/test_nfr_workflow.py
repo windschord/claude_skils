@@ -227,6 +227,14 @@ class ImportFeedback(Case):
         self.take(self.excel(edit=shift, rate=("要修正", None)))
         self.assertEqual(self.judgement(), "要修正")
 
+    def test_item_removed_after_the_export_is_reported(self):
+        self.take(self.excel(rate=("承認", None)))
+        path = self.excel()
+        doc = self.load()
+        del doc["selections"][RATE]
+        self.data.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+        self.assertIn("未登録のため", self.take(path)[1])
+
     def test_printed_judgement_is_hidden_and_sorted_with_the_row(self):
         path = self.dir / "printed.xlsx"
         self.ok("export-excel", "--data", self.data, "--output", path)
