@@ -135,6 +135,7 @@ class ImportFeedback(Case):
         """目印を付ける前の版で出力したExcel。"""
         def old(sheet):
             sheet.cell(3, 1).value = None
+            sheet.delete_cols(13)
         code, out = self.take(self.excel(edit=old, rate=("承認", None)))
         self.assertEqual((code, self.judgement()), (0, "承認"), out)
         self.assertIn("出力日時を確かめられません", out)
@@ -197,6 +198,34 @@ class ImportFeedback(Case):
         code, out = self.take(second)  # 取り込み直しても、触っていない「承認」には戻さない
         self.assertEqual((code, self.judgement(), self.judgement(RTO)), (0, "要修正", "承認"))
         self.assertIn("出力した時のまま", out)
+
+    def test_comment_on_a_row_still_to_be_fixed_is_an_answer(self):
+        """「要修正」のままコメントを書いた行は回答。同じExcelの別の人の「承認」や、先に出した分の「承認」で、黙って通さない。"""
+        self.take(self.excel(rate=("要修正", "99.95%")))
+        sheet = self.dir / "both.xlsx"
+        early = self.excel(rate=("承認", None))
+        self.ok("export-excel", "--data", self.data, "--output", sheet)
+        self.take(self.fill(sheet, rate=("要修正", "やはり必要")))
+        for path in (self.fill(sheet, rate=("承認", None)), early):
+            self.assertIn("反映しなかった", self.take(path)[1])
+            self.assertEqual(self.judgement(), "要修正")
+
+    def test_comment_on_an_approved_row_does_not_block_the_correction(self):
+        self.take(self.excel(rate=("承認", None)))
+        first, second = self.excel(rate=("要修正", "99.95%")), self.excel(rate=("承認", "助かります"))
+        self.take(second)
+        self.take(first)
+        self.assertEqual(self.judgement(), "要修正")
+        self.assertEqual(len(self.load()["feedback"]), 2)
+
+    def test_hidden_column_out_of_line_is_not_used(self):
+        """見える列だけを並べ替えると、隠し列は別の行のものになる。"""
+        def shift(sheet):
+            row = next(r for r in range(5, sheet.max_row + 1) if sheet.cell(r, 4).value == RATE)
+            sheet.cell(row, 13).value = f"{RTO} 要修正"
+        self.take(self.excel(rate=("承認", None)))
+        self.take(self.excel(edit=shift, rate=("要修正", None)))
+        self.assertEqual(self.judgement(), "要修正")
 
     def test_printed_judgement_is_hidden_and_sorted_with_the_row(self):
         path = self.dir / "printed.xlsx"

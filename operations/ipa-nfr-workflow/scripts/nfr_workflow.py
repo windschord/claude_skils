@@ -80,7 +80,7 @@ REPOST_REMARK_PREFIX = "対応方針: "
 # 顧客レビュー用Excelの3行目に書く、案件と出力日時の目印（取り込むExcelの取り違えと、古いExcelを見分けるため）
 SHEET_STAMP = "管理情報（変更しないでください）: 識別 {key} / 出力 {at}"
 SHEET_STAMP_RE = re.compile(r"識別 ([0-9a-f]{12}) / 出力 (\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\s*$")
-# 出力した時に入っていた判定を写しておく隠し列（顧客が書き換えた行だけを、回答として扱うため）
+# 出力した時の「項目ID 判定」を写しておく隠し列（顧客が触っていない行を、回答として扱わないため）。見える列だけを並べ替えて行がずれた時は、IDが合わないので使わない
 SHEET_PRINTED = "出力時の判定（変更しないでください）"
 SHEET_TITLE_RE = re.compile(r"^非機能要件確認シート - (.*)（モデルシステム[1-3]）\s*$", re.S)
 # 運用設計書Markdownの最後の行に書く、元のデータの目印（別の案件や古い本文からWordを作らないため）
@@ -1047,7 +1047,7 @@ def cmd_export_excel(args) -> None:
             r["item_name"] + dup, r["metric_hint"], r["level"] or "",
             r["value"] or "", r["note"] or "",
             "\n".join(fb_by_item.get(r["item_id"], [])),
-            r["customer_judgement"] or "未確認", "", r["customer_judgement"] or "未確認",
+            r["customer_judgement"] or "未確認", "", f"{r['item_id']} {r['customer_judgement'] or '未確認'}",
         ]
         for col, v in enumerate(values, start=1):
             c = _text_cell(ws, row, col, v)
@@ -1130,6 +1130,7 @@ def cmd_export_excel(args) -> None:
         ("要修正", "値の変更が必要な場合（顧客コメント欄に修正内容をご記入ください）"),
         ("要協議", "打ち合わせでの協議を希望される場合（顧客コメント欄に論点をご記入ください）"),
         ("未確認", "まだ確認されていない項目（初期値）"),
+        ("", "非表示のM列には、出力した時点の顧客判定を控えています（取り込みの確認用。変更しないでください）。"),
         ("", ""),
         ("グレード外要求シートについて", ""),
         ("", "非機能要求グレードの項目体系では表現できないご要望（例: 特定の運用レポート、独自の承認フロー、組織固有の制約など）は「グレード外要求」シートに自由記述でご記入ください。運用設計書に反映します。"),
@@ -1277,9 +1278,11 @@ def cmd_import_feedback(args) -> None:
             sel = conn.execute(
                 "SELECT customer_judgement, judged_at FROM selections WHERE item_id = ?", (item_id,)
             ).fetchone()
-            if SHEET_PRINTED in hmap and str(row[hmap[SHEET_PRINTED] - 1].value or "").strip() == judgement:
-                # 出力した時のままの行は、顧客がその項目に答えたとは言えない。判定も日時も変えない
-                if sel and sel["customer_judgement"] != judgement:
+            printed = str(row[hmap[SHEET_PRINTED] - 1].value or "").strip() if SHEET_PRINTED in hmap else ""
+            if sel and printed == f"{item_id} {judgement}" and (judgement == "承認" or not comment):
+                # 出力した時のままの行は、顧客がその項目に答えたとは言えない。判定も日時も変えない。
+                # 「要修正」「要協議」のままコメントを書いた行は、まだ納得していないという回答なので、下へ進める
+                if sel["customer_judgement"] != judgement:
                     print(
                         f"  警告: {item_id} の顧客判定「{judgement}」は、Excelを出力した時のままなので反映しません。"
                         f"いまの判定は「{sel['customer_judgement']}」です"
