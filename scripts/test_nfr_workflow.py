@@ -185,7 +185,38 @@ class ImportFeedback(Case):
         sheet = self.dir / "both.xlsx"
         self.ok("export-excel", "--data", self.data, "--output", sheet)
         self.assertNotIn("どちらが正しいか", self.take(self.fill(sheet, rate=("承認", None)))[1])
-        self.assertIn("どちらが正しいか", self.take(self.fill(sheet, rto=("承認", None)))[1])
+        self.assertIn("どちらが正しいか", self.take(self.fill(sheet, rate=("要修正", None)))[1])
+
+    def test_row_left_as_printed_is_not_an_answer(self):
+        """後から出したExcelで別の項目だけが書かれて返っても、触っていない「承認」で、先に出した分の訂正を止めない。"""
+        self.take(self.excel(rate=("承認", None)))
+        first, second = self.excel(rate=("要修正", "99.95%")), self.excel(rto=("承認", None))
+        self.assertNotIn("警告", self.take(second)[1])
+        self.assertEqual(self.take(first)[0], 0)
+        self.assertEqual(self.judgement(), "要修正")
+        code, out = self.take(second)  # 取り込み直しても、触っていない「承認」には戻さない
+        self.assertEqual((code, self.judgement(), self.judgement(RTO)), (0, "要修正", "承認"))
+        self.assertIn("出力した時のまま", out)
+
+    def test_printed_judgement_is_hidden_and_sorted_with_the_row(self):
+        path = self.dir / "printed.xlsx"
+        self.ok("export-excel", "--data", self.data, "--output", path)
+        sheet = openpyxl.load_workbook(path)[nfr.SHEET_GRADE]
+        self.assertEqual(sheet.cell(4, 13).value, nfr.SHEET_PRINTED)
+        self.assertTrue(sheet.column_dimensions["M"].hidden)
+        self.assertEqual(sheet.auto_filter.ref, f"A4:M{sheet.max_row}")
+
+    def test_comment_keeps_the_judgement_written_with_it(self):
+        """いまの判定に反映しない時も、指摘には顧客が書いた判定を残す。"""
+        old = self.excel(rate=("要修正", "99.95%にしたい"), rto=("要協議", "相談したい"))
+        self.take(self.excel(rate=("承認", None)))
+        self.register(self.data, "99.9%")
+        source = self.dir / "input.json"
+        source.write_text(json.dumps([{"item_id": RTO, "level": "L2", "value": "2時間以内"}]), encoding="utf-8")
+        self.ok("register", "--data", self.data, "--input", source)
+        self.take(old)
+        self.assertEqual((self.judgement(), self.judgement(RTO)), ("承認", "未確認"))
+        self.assertEqual({f["item_id"]: f["judgement"] for f in self.load()["feedback"]}, {RATE: "要修正", RTO: "要協議"})
 
     def test_approval_of_a_sheet_made_in_the_same_second(self):
         """値を変えてすぐ（同じ秒に）出力したExcelの「承認」は、いまの値への回答。"""

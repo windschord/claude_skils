@@ -80,6 +80,8 @@ REPOST_REMARK_PREFIX = "対応方針: "
 # 顧客レビュー用Excelの3行目に書く、案件と出力日時の目印（取り込むExcelの取り違えと、古いExcelを見分けるため）
 SHEET_STAMP = "管理情報（変更しないでください）: 識別 {key} / 出力 {at}"
 SHEET_STAMP_RE = re.compile(r"識別 ([0-9a-f]{12}) / 出力 (\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\s*$")
+# 出力した時に入っていた判定を写しておく隠し列（顧客が書き換えた行だけを、回答として扱うため）
+SHEET_PRINTED = "出力時の判定（変更しないでください）"
 SHEET_TITLE_RE = re.compile(r"^非機能要件確認シート - (.*)（モデルシステム[1-3]）\s*$", re.S)
 # 運用設計書Markdownの最後の行に書く、元のデータの目印（別の案件や古い本文からWordを作らないため）
 DESIGN_STAMP = "<!-- nfr-source: {digest} -->"
@@ -1017,7 +1019,7 @@ def cmd_export_excel(args) -> None:
         ("No", 5), ("優先度", 8), ("カテゴリ", 16), ("項目ID", 10), ("項目名", 30),
         ("メトリクス（記入例）", 24), ("選択レベル", 10), ("選択値・具体値", 24),
         ("備考（設計根拠）", 30), ("前回指摘と対応方針", 40), ("顧客判定", 12),
-        ("顧客コメント（指摘・要望）", 40),
+        ("顧客コメント（指摘・要望）", 40), (SHEET_PRINTED, 12),
     ]
     header_row = 4
     for col, (name, width) in enumerate(headers, start=1):
@@ -1027,6 +1029,8 @@ def cmd_export_excel(args) -> None:
         c.border = border
         c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
         ws.column_dimensions[get_column_letter(col)].width = width
+
+    ws.column_dimensions[get_column_letter(len(headers))].hidden = True
 
     dv = DataValidation(
         type="list", formula1='"' + ",".join(JUDGEMENTS) + '"', allow_blank=True,
@@ -1043,7 +1047,7 @@ def cmd_export_excel(args) -> None:
             r["item_name"] + dup, r["metric_hint"], r["level"] or "",
             r["value"] or "", r["note"] or "",
             "\n".join(fb_by_item.get(r["item_id"], [])),
-            r["customer_judgement"] or "未確認", "",
+            r["customer_judgement"] or "未確認", "", r["customer_judgement"] or "未確認",
         ]
         for col, v in enumerate(values, start=1):
             c = _text_cell(ws, row, col, v)
@@ -1060,7 +1064,8 @@ def cmd_export_excel(args) -> None:
         dv.add(ws.cell(row=row, column=11))
 
     ws.freeze_panes = ws.cell(row=header_row + 1, column=6)
-    ws.auto_filter.ref = f"A{header_row}:L{header_row + len(rows)}"
+    # 並べ替えても行がずれないよう、隠し列も範囲に入れる
+    ws.auto_filter.ref = f"A{header_row}:{get_column_letter(len(headers))}{header_row + len(rows)}"
 
     # --- シート2: グレード外要求 ---
     ws2 = wb.create_sheet(SHEET_EXTRA)
@@ -1249,6 +1254,7 @@ def cmd_import_feedback(args) -> None:
                 file=sys.stderr,
             )
             judgement = ""
+        answered = judgement  # 指摘には、いまの判定に反映しない時も、顧客が書いた判定を残す
         if judgement and judgement != "未確認" and "選択レベル" in hmap and "選択値・具体値" in hmap:
             sel = conn.execute(
                 "SELECT level, value FROM selections WHERE item_id = ?", (item_id,)
@@ -1271,7 +1277,18 @@ def cmd_import_feedback(args) -> None:
             sel = conn.execute(
                 "SELECT customer_judgement, judged_at FROM selections WHERE item_id = ?", (item_id,)
             ).fetchone()
-            if sel and _is_older_judgement(judgement, exported_at, sel["customer_judgement"], sel["judged_at"]):
+            if SHEET_PRINTED in hmap and str(row[hmap[SHEET_PRINTED] - 1].value or "").strip() == judgement:
+                # 出力した時のままの行は、顧客がその項目に答えたとは言えない。判定も日時も変えない
+                if sel and sel["customer_judgement"] != judgement:
+                    print(
+                        f"  警告: {item_id} の顧客判定「{judgement}」は、Excelを出力した時のままなので反映しません。"
+                        f"いまの判定は「{sel['customer_judgement']}」です"
+                        "（顧客が「" + judgement + "」に戻したいのであれば、最新のExcelを出力して再確認を依頼してください）",
+                        file=sys.stderr,
+                    )
+                    older_judgements += 1
+                judgement = ""
+            elif sel and _is_older_judgement(judgement, exported_at, sel["customer_judgement"], sel["judged_at"]):
                 print(
                     f"  警告: {item_id} の顧客判定「{judgement}」は反映しません。いまの判定"
                     f"「{sel['customer_judgement']}」（{sel['judged_at']} の時点）より新しい回答だと確かめられないためです"
@@ -1288,7 +1305,7 @@ def cmd_import_feedback(args) -> None:
                 if sel and exported_at and exported_at == sel["judged_at"] and sel["customer_judgement"] != "未確認":
                     print(
                         f"  警告: {item_id} の顧客判定を「{sel['customer_judgement']}」から「{judgement}」に変えました。"
-                        "同じExcelの、先に取り込んだ分（出力した時に入っていた判定を含む）と違います。どちらが正しいかを顧客に確かめてください",
+                        "同じExcelの、先に取り込んだ分と違います。どちらが正しいかを顧客に確かめてください",
                         file=sys.stderr,
                     )
                 changed = {"judgement": judgement, "at": exported_at or "1970-01-01 00:00:00", "now": now()}
@@ -1314,7 +1331,7 @@ def cmd_import_feedback(args) -> None:
             cur = conn.execute(
                 "INSERT INTO feedback (kind, item_id, feedback, judgement, imported_at)"
                 " VALUES ('item', ?, ?, ?, ?)",
-                (item_id, comment, judgement or None, now()),
+                (item_id, comment, answered or None, now()),
             )
             imported.append((cur.lastrowid, "item", item_id, comment))
 
@@ -1379,7 +1396,7 @@ def cmd_import_feedback(args) -> None:
     if stale_judgements:
         print(f"  値の不一致で判定を反映しなかった項目: {stale_judgements}項目（警告を参照）")
     if older_judgements:
-        print(f"  いまの判定より新しいと確かめられず、判定を反映しなかった項目: {older_judgements}項目（警告を参照）")
+        print(f"  出力した時のままか、いまの判定より新しいと確かめられず、判定を反映しなかった項目: {older_judgements}項目（警告を参照）")
     if unknown_rows:
         print(
             f"  取り込まなかった行: {len(unknown_rows)}行"
