@@ -33,6 +33,7 @@ package nfr
 	value?:     #Text | null
 	note?:      #Text | null
 	customer_judgement?: "未確認" | "承認" | "要修正" | "要協議"
+	judged_at?:          #DateTime // いまの判定が載っていたExcelの出力日時（値を変えて「未確認」に戻した時は、その日時）
 	updated_at?:         #DateTime
 }
 

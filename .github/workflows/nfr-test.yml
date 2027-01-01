@@ -1,0 +1,23 @@
+# ipa-nfr-workflow の nfr_workflow.py の回帰テスト
+name: nfr-test
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  nfr-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install openpyxl python-docx
+      - name: 回帰テスト
+        run: python3 scripts/test_nfr_workflow.py

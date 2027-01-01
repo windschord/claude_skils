@@ -82,6 +82,7 @@ claude_skils/
 │   ├── generate-toc.sh                # 目次生成
 │   ├── github-slug.mjs                # GitHubスラグ生成
 │   ├── lint-skills.sh                 # スキル定義リント
+│   ├── test_nfr_workflow.py           # 非機能要件の管理ツール（nfr_workflow.py）の回帰テスト
 │   ├── test_pr_checks.py              # 作業時チェックの検査（pr_checks.py）の回帰テスト
 │   └── test_reqctl.py                 # 要求の検査ツール（reqctl.py）の回帰テスト
 ├── CLAUDE.md                          # Claude Code用ガイド（スキル内部リソース）
